@@ -579,6 +579,7 @@ export const ZH: Record<string, string> = {
   'Photo': '上传图片',
   'Use animated Bot': '使用灵动 Bot 造型',
   'Use generated avatar': '改用生成的头像',
+  '@{name} needs your confirmation': '@{name} 需要你确认',
   'More faces': '换一批',
   'Bot faces': '头像样式',
   'Collapse sidebar': '折叠侧栏',

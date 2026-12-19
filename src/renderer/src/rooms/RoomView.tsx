@@ -72,6 +72,7 @@ import {
   useRooms
 } from './roomStore'
 import { WorkspaceTools } from './WorkspaceTools'
+import { ChatApprovals, supportsApprovalCards, type ApprovalCardPlatform } from '@/components/chat/ApprovalCard'
 
 export { NEW_ROOM_ID, PinnedRoomsList, RoomList } from './RoomSidebarList'
 
@@ -1008,6 +1009,22 @@ export function RoomView({ id }: { id: string }) {
           </div>
         </div>
       )}
+
+      {/* Tool approvals of room members: without these a member waiting for a
+          confirmation only shows "replying…" until the turn times out. */}
+      <div className="shrink-0 px-6">
+        {room.members
+          .filter((m) => supportsApprovalCards(m.platform))
+          .map((m) => (
+            <ChatApprovals
+              key={`${m.botId}:${m.accountId}`}
+              accountId={m.accountId}
+              platformId={m.platform as ApprovalCardPlatform}
+              agentId={m.agentId}
+              memberName={m.name}
+            />
+          ))}
+      </div>
 
       {/* Clean Grok Pill Composer */}
       <div className="shrink-0 px-6 pt-2 pb-5">

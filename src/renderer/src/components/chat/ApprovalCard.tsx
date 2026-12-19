@@ -2,7 +2,8 @@ import { desktopNotice, useDesktopLocale } from '@/lib/desktopCopy'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { adapterRegistry } from '@adapters/registry'
-import type { MuseApproval, MuseApprovalOption } from '@adapters/types'
+import { isAcpPlatform } from '@adapters/platforms'
+import type { MuseApproval, MuseApprovalOption, PlatformId } from '@adapters/types'
 import {
   extractApprovalMetadata,
   isUploadApproval,
@@ -171,17 +172,26 @@ function Card({
 }
 
 /** Pending Muse, Grok Bot or local ACP agent permission requests for the bot's active account, shown above the composer. */
-interface ChatApprovalsProps {
-  accountId: string
-  platformId?: 'meta-muse' | 'grok' | 'kiro' | 'claude-code'
-  agentId?: string
+/** Platforms whose pending tool approvals render as chat cards. */
+export type ApprovalCardPlatform = 'meta-muse' | 'grok' | 'kiro' | 'claude-code'
+
+export function supportsApprovalCards(platformId: PlatformId): platformId is ApprovalCardPlatform {
+  return platformId === 'meta-muse' || platformId === 'grok' || isAcpPlatform(platformId)
 }
 
-export const ChatApprovals = memo(function ChatApprovals({ accountId, platformId = 'meta-muse', agentId }: ChatApprovalsProps) {
-  return <AccountApprovals key={JSON.stringify([accountId, platformId])} accountId={accountId} platformId={platformId} agentId={agentId} />
+interface ChatApprovalsProps {
+  accountId: string
+  platformId?: ApprovalCardPlatform
+  agentId?: string
+  /** Shown above the cards when several bots share one view (collab rooms). */
+  memberName?: string
+}
+
+export const ChatApprovals = memo(function ChatApprovals({ accountId, platformId = 'meta-muse', agentId, memberName }: ChatApprovalsProps) {
+  return <AccountApprovals key={JSON.stringify([accountId, platformId])} accountId={accountId} platformId={platformId} agentId={agentId} memberName={memberName} />
 })
 
-function AccountApprovals({ accountId, platformId, agentId }: ChatApprovalsProps & { platformId: NonNullable<ChatApprovalsProps['platformId']> }) {
+function AccountApprovals({ accountId, platformId, agentId, memberName }: ChatApprovalsProps & { platformId: NonNullable<ChatApprovalsProps['platformId']> }) {
   useDesktopLocale()
   const active = useBotStore((s) => {
     const account = s.accounts[accountId]
@@ -286,6 +296,11 @@ function AccountApprovals({ accountId, platformId, agentId }: ChatApprovalsProps
   }
   return (
     <div className="px-4" data-chat-approvals>
+      {memberName && (
+        <p className="mx-auto mb-1 max-w-[720px] text-[12px] font-medium text-ink-secondary">
+          {t('@{name} needs your confirmation', { name: memberName })}
+        </p>
+      )}
       {visiblePending.map((a) => (
         <Card key={a.id} approval={a} busy={busyId !== undefined} onDecide={(opt) => void decide(a.id, opt)} />
       ))}
