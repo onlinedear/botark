@@ -13,6 +13,7 @@ import {
 import { createId } from '@shared/id'
 import { AcpAgent, AcpAgentError } from './acpAgent'
 import { AcpBinaryMissingError, getAcpPreset, resolveAcpBinary, resolveAcpCwd } from './acpPresets'
+import { RoomMcpServer } from './roomMcpServer'
 import {
   acpHandle,
   clearAcpAccount,
@@ -33,6 +34,20 @@ function broadcast(payload: AcpMainEvent): void {
     if (win.isDestroyed() || win.webContents.isDestroyed()) continue
     win.webContents.send(ACP_CHANNELS.event, payload)
   }
+}
+
+/** Room tools for ACP members; started on the first room turn. */
+const roomMcp = new RoomMcpServer((callId, caller, tool, args) =>
+  broadcast({ type: 'roomTool', accountId: caller.accountId, callId, roomId: caller.roomId, botId: caller.botId, tool, args })
+)
+
+const ROOM_ID_RE = /^[A-Za-z0-9_-]{1,120}$/
+
+function roomContext(raw: unknown): { roomId: string; botId: string } | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const { roomId, botId } = raw as Record<string, unknown>
+  if (typeof roomId !== 'string' || typeof botId !== 'string') return undefined
+  return ROOM_ID_RE.test(roomId) && ROOM_ID_RE.test(botId) ? { roomId, botId } : undefined
 }
 
 function errorText(error: unknown): string {
@@ -66,10 +81,13 @@ function disposeAgent(accountId: string): void {
   if (accountId === '*') {
     for (const agent of agents.values()) agent.dispose()
     agents.clear()
+    void roomMcp.close()
     return
   }
   agents.get(accountId)?.dispose()
   agents.delete(accountId)
+  // The agent process is gone, so are its sessions; their room-tool tokens go with them.
+  roomMcp.revokeAccount(accountId)
 }
 
 function statusFor(accountId: string): AcpAuthStatus {
@@ -191,11 +209,20 @@ async function runAcpRpc(req: AcpRpcRequest): Promise<AcpRpcResponse> {
           return { ok: false, status: 400, code: 'invalid-input', message: 'conversationId required' }
         }
         const requestId = typeof req.requestId === 'string' && req.requestId ? req.requestId : createId('acpreq')
+        const room = roomContext(req.room)
         const result = await agentFor(account).prompt({
           conversationId: req.conversationId,
           requestId,
           text: req.text,
           attachments: sanitizeAttachments(req.attachments),
+          ...(room
+            ? {
+                room: {
+                  resume: optionalText(req.sessionId, 200),
+                  mcpServers: [await roomMcp.serverFor({ accountId: req.accountId, ...room })]
+                }
+              }
+            : {}),
           onAccepted: () => broadcast({ type: 'accepted', accountId: req.accountId, requestId })
         })
         return { ok: true, data: result }
@@ -204,6 +231,10 @@ async function runAcpRpc(req: AcpRpcRequest): Promise<AcpRpcResponse> {
         return { ok: true, data: { stopped: (agents.get(req.accountId)?.cancel(req.requestId) ?? 0) > 0 } }
       case 'listApprovals':
         return { ok: true, data: agents.get(req.accountId)?.listPermissions() ?? [] }
+      case 'roomToolResult': {
+        const settled = roomMcp.settle(String(req.callId), req.ok === true, req.result, optionalText(req.error, 500))
+        return settled ? { ok: true, data: { settled: true } } : { ok: false, status: 404, code: 'not-found', message: 'room tool call expired' }
+      }
       case 'decideApproval': {
         const agent = agents.get(req.accountId)
         const done = agent?.decide(String(req.approvalId), req.optionId, req.decision) ?? false

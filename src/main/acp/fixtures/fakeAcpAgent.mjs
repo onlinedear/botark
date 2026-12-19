@@ -39,7 +39,7 @@ const app = acp
     sessionCount += 1
     const sessionId = `fake-session-${sessionCount}`
     // Like Kiro: a modeId in _meta (for a custom agent it registers) picks the starting mode.
-    const state = { mode: params._meta?.kiro?.modeId ?? 'vibe', model: 'auto', meta: params._meta ?? null }
+    const state = { mode: params._meta?.kiro?.modeId ?? 'vibe', model: 'auto', meta: params._meta ?? null, mcpServers: params.mcpServers ?? [] }
     sessions.set(sessionId, state)
     return { sessionId, configOptions: configOptions(state) }
   })
@@ -66,6 +66,8 @@ const app = acp
         mode: state.mode,
         model: state.model,
         askAgent: Boolean(state.meta?.kiro?.customAgents?.length),
+        sessionId,
+        mcpServers: state.mcpServers.map((s) => s.name),
         blocks: params.prompt.map((b) => (b.type === 'resource' ? `resource:${b.resource.text}` : b.type === 'image' ? `image:${b.mimeType}` : `text:${b.text}`))
       }))
       return { stopReason: 'end_turn' }
@@ -73,6 +75,20 @@ const app = acp
     if (text === 'wait') {
       await new Promise((resolve) => cancelled.set(sessionId, resolve))
       return { stopReason: 'cancelled' }
+    }
+    if (text === 'use room tool') {
+      // Kiro's shape: the structured MCP tool identity rides in the request's _meta.
+      const answer = await client.request('session/request_permission', {
+        sessionId,
+        toolCall: { toolCallId: 't2', title: '@botark-room/room_handoff', kind: 'other' },
+        options: [
+          { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'no', name: 'Reject', kind: 'reject_once' }
+        ],
+        _meta: { kiro: { mcpTool: { identity: { serverName: 'botark-room', toolName: 'room_handoff' } } } }
+      })
+      await say(`chose:${answer.outcome.outcome === 'selected' ? answer.outcome.optionId : 'cancelled'}`)
+      return { stopReason: 'end_turn' }
     }
     if (text === 'use tool') {
       await client.notify('session/update', {

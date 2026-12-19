@@ -1,11 +1,12 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { adapterRegistry } from '@adapters/registry'
 import { AdapterError, type IncomingMessage, type OutgoingMessage, type PlatformAdapter, type SendReceipt } from '@adapters/types'
 import type { GrokMainEvent } from '@shared/ipc'
 import type { Bot } from '@/types'
 import { buildRoomJson } from '@/lib/conversationExport'
 import { useBotStore } from '@/store/botStore'
-import { mentions, roomMarkdown, splitMentionSegments, stripFinalPrefix, supportsCollabRooms, turnPrompt, type CollabRoom, type RoomMember } from './model'
+import { mentions, openQuestion, roomMarkdown, splitMentionSegments, stripFinalPrefix, supportsCollabRooms, turnPrompt, type CollabRoom, type RoomMember } from './model'
+import { runRoomTool } from './roomTools'
 import {
   addMemberToRoom,
   clearRoomTranscript,
@@ -924,4 +925,93 @@ it('gates Orca bots out of collaboration rooms so Home chats never receive room 
   expect(res.ok).toBe(false)
   expect(res.error).toContain('Orca')
   expect(useRooms.getState().rooms[0]?.members.some((m) => m.botId === 'orca-bot')).toBe(false)
+})
+
+describe('room MCP tools in the room loop', () => {
+  const kiro: RoomMember = { botId: 'kiro', accountId: 'kiro', name: 'Kiro', platform: 'kiro', cursor: 0 }
+  const claude: RoomMember = { botId: 'claude', accountId: 'claude', name: 'Claude', platform: 'claude-code', cursor: 0 }
+  // What a member's tool call does while its turn runs (the speaker is set by the loop).
+  const call = (botId: string, tool: Parameters<typeof runRoomTool>[2], args: Record<string, unknown>) => {
+    const state = useRooms.getState()
+    const outcome = runRoomTool({ room: state.rooms.find((r) => r.id === 'room'), speaker: state.speakers['room'] }, botId, tool, args)
+    if (outcome.ok && outcome.patch) {
+      useRooms.setState((s) => ({ rooms: s.rooms.map((r) => (r.id === 'room' ? outcome.patch!(r) : r)) }))
+    }
+    return outcome
+  }
+
+  it('routes by room_handoff / room_finish and passes the room context to the adapter', async () => {
+    const sent: OutgoingMessage[] = []
+    fixture('auto', async (m) => {
+      sent.push(m)
+      if (m.accountId === 'kiro') {
+        expect(call('kiro', 'room_handoff', { to: ['Claude'], request: '请定稿' }).ok).toBe(true)
+        return '我提议「巷口咖啡」。'
+      }
+      expect(call('claude', 'room_finish', { answer: '最终：「巷口咖啡」' }).ok).toBe(true)
+      return '好的。'
+    }, 4, [kiro, claude])
+    await submitBrief('room', '给咖啡馆起名')
+    const room = useRooms.getState().rooms[0]!
+    expect(sent.map((m) => m.accountId)).toEqual(['kiro', 'claude'])
+    expect(sent[0]!.room).toEqual({ roomId: 'room', botId: 'kiro' })
+    expect(room.messages.map((m) => m.author)).toEqual(['User', 'Kiro', 'Claude'])
+    expect(room.messages[1]!.text).toContain('@Claude 请定稿')
+    expect(room.messages[2]!.final).toBe(true)
+    expect(stripFinalPrefix(room.messages[2]!.text)).toBe('最终：「巷口咖啡」')
+  })
+
+  it('room_ask_human pauses the round and the answer goes back to the asker', async () => {
+    const sent: OutgoingMessage[] = []
+    fixture('auto', async (m) => {
+      sent.push(m)
+      if (sent.length === 1) {
+        expect(call('claude', 'room_ask_human', { question: '店名要中文还是英文？', options: ['中文', '英文'] }).ok).toBe(true)
+        return ''
+      }
+      expect(call('claude', 'room_finish', { answer: '定名「巷口」' }).ok).toBe(true)
+      return '好'
+    }, 4, [claude, kiro])
+    await submitBrief('room', '给咖啡馆起名')
+    let room = useRooms.getState().rooms[0]!
+    expect(sent.length).toBe(1)
+    const question = room.messages.at(-1)!
+    expect(question).toMatchObject({ author: 'Claude', question: { options: ['中文', '英文'] } })
+    expect(question.text).toContain('店名要中文还是英文？')
+    expect(openQuestion(room)?.id).toBe(question.id)
+    // The human answers without @: it goes to Claude, not to the first member by default.
+    await submitBrief('room', '中文')
+    room = useRooms.getState().rooms[0]!
+    expect(sent.map((m) => m.accountId)).toEqual(['claude', 'claude'])
+    // The answer does not replace the task the room is working on.
+    expect(room.brief).toBe('给咖啡馆起名')
+    expect(sent[1]!.text).toContain('Human brief: 给咖啡馆起名')
+    expect(room.messages.at(-1)!.final).toBe(true)
+    expect(openQuestion(room)).toBeUndefined()
+  })
+
+  it('todo tools edit the shared list and the list reaches every member prompt', async () => {
+    const sent: OutgoingMessage[] = []
+    fixture('auto', async (m) => {
+      sent.push(m)
+      if (m.accountId === 'kiro') {
+        const added = call('kiro', 'room_todo_add', { items: [{ text: '查商标', owner: 'Dot' }, { text: '画招牌' }] })
+        expect(added.ok).toBe(true)
+        const id = (added.ok && (added.result as { added: Array<{ id: string }> }).added[0]!.id)!
+        expect(call('kiro', 'room_todo_update', { id, status: 'doing' }).ok).toBe(true)
+        call('kiro', 'room_handoff', { to: ['Dot'], request: '看看待办' })
+        return '分了两项工作。'
+      }
+      return '[FINAL]\n收到'
+    }, 4, [kiro, members[1]!])
+    await submitBrief('room', '开店准备')
+    const room = useRooms.getState().rooms[0]!
+    expect(room.todos?.map((t) => [t.text, t.status, t.owner ?? null, t.by])).toEqual([
+      ['查商标', 'doing', 'Dot', 'Kiro'],
+      ['画招牌', 'open', null, 'Kiro']
+    ])
+    // Dot uses the text protocol, but still sees the shared todos in its prompt.
+    expect(sent[1]!.text).toContain('Shared todos:')
+    expect(sent[1]!.text).toContain('[doing] 查商标 (owner @Dot)')
+  })
 })

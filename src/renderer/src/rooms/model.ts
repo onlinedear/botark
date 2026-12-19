@@ -1,3 +1,4 @@
+import { isAcpPlatform } from '@adapters/platforms'
 import type { PlatformId } from '@adapters/types'
 import { createId } from '@shared/id'
 import { isToolRequest } from './toolRequests'
@@ -39,7 +40,25 @@ export interface RoomMessage {
   handoffBotIds?: string[]
   localOnly?: boolean
   createdAt?: number
+  /** A member asked the human (room_ask_human); `options` render as answer buttons. */
+  question?: { options?: string[] }
 }
+
+export type RoomTodoStatus = 'open' | 'doing' | 'done'
+
+/** Shared room todo, editable by members (room_todo_* tools) and by the human. */
+export interface RoomTodo {
+  id: string
+  text: string
+  status: RoomTodoStatus
+  /** Member name responsible for it, if any. */
+  owner?: string
+  /** Who created it: a member name or "User". */
+  by: string
+  updatedAt: number
+}
+
+export const ROOM_TODO_LIMIT = 50
 
 export interface CollabRoom {
   id: string
@@ -57,6 +76,22 @@ export interface CollabRoom {
   slackThread?: string
   finalId?: string
   createdAt?: number
+  todos?: RoomTodo[]
+}
+
+/** The member question the human has not answered yet: the room's latest visible post. */
+export function openQuestion(room: CollabRoom): RoomMessage | undefined {
+  const last = room.messages.findLast((m) => !m.localOnly && !m.notice)
+  return last?.question && last.authorBotId ? last : undefined
+}
+
+/** Open todos as prompt context, so every member (tools or not) sees the shared list. */
+function todoContext(room: CollabRoom): string | undefined {
+  const todos = (room.todos ?? []).filter((t) => t.status !== 'done')
+  if (!todos.length) return undefined
+  return 'Shared todos:\n' + todos.map((t) =>
+    `- [${t.status}] ${t.text}${t.owner ? ` (owner @${t.owner})` : ''} {id: ${t.id}}`
+  ).join('\n')
 }
 
 export function normalizeMentionName(name: string): string {
@@ -340,6 +375,44 @@ export function supportsCollabRooms(platform: PlatformId): boolean {
   return platform !== 'orca'
 }
 
+/** Members that get BotArk's room MCP tools instead of the [HANDOFF] / [FINAL] text protocol. */
+export function usesRoomTools(platform: PlatformId): boolean {
+  return isAcpPlatform(platform)
+}
+
+export type RoomRoutingSignal =
+  | { kind: 'handoff'; botIds: string[]; request: string }
+  | { kind: 'final'; answer: string }
+  | { kind: 'ask'; question: string; options?: string[] }
+
+/** Turn a room-tool signal into the same shape `classifyRoomReply` returns (`ask` pauses the round). */
+export function replyFromSignal(
+  signal: RoomRoutingSignal,
+  reply: string,
+  members: ReadonlyArray<RoomMember>
+):
+  | { kind: 'final'; text: string }
+  | { kind: 'post'; text: string; botIds: string[] }
+  | { kind: 'ask'; text: string; options?: string[] } {
+  if (signal.kind === 'final') return { kind: 'final', text: `[FINAL]\n${signal.answer}` }
+  const said = (explicitHandoff(reply)?.text ?? reply).trim()
+  if (signal.kind === 'ask') {
+    const text = said.includes(signal.question) ? said : [said, signal.question].filter(Boolean).join('\n\n')
+    return { kind: 'ask', text, ...(signal.options?.length ? { options: signal.options } : {}) }
+  }
+  const names = signal.botIds
+    .map((id) => members.find((m) => m.botId === id))
+    .filter((m): m is RoomMember => Boolean(m))
+    .map((m) => '@' + m.name)
+    .join(' ')
+  // Show the request only when the reply does not already say it or address every target.
+  const addressed = new Set(mentions(said, members).map((m) => m.botId))
+  const request = said.includes(signal.request) || signal.botIds.every((id) => addressed.has(id))
+    ? ''
+    : `${names} ${signal.request}`
+  return { kind: 'post', text: [said, request].filter(Boolean).join('\n\n'), botIds: signal.botIds }
+}
+
 export function turnPrompt(room: CollabRoom, member: RoomMember, trigger?: RoomMessage): string {
   const isCoordinator = member.botId === room.coordinatorId
   const plainAssistant = refusesRoomFrame(member.platform) && !isCoordinator
@@ -368,6 +441,9 @@ export function turnPrompt(room: CollabRoom, member: RoomMember, trigger?: RoomM
   }
 
   const canDelegate = isCoordinator || (!room.coordinatorId && room.mode === 'auto')
+  const canFinish = !room.coordinatorId || isCoordinator
+  // Local ACP CLIs get BotArk's room MCP tools (src/main/acp/roomMcpServer.ts).
+  const usesTools = usesRoomTools(member.platform)
   return [
     `Collaboration room: ${room.title}. You are @${member.name}.`,
     `Members: ${room.members.map((m) => '@' + m.name).join(', ')}.`,
@@ -376,14 +452,24 @@ export function turnPrompt(room: CollabRoom, member: RoomMember, trigger?: RoomM
         ? 'Coordinate the human brief and assign work as needed. Teammates’ replies come back to you.'
         : 'Answer the administrator’s request. Your reply returns to the administrator for review.'
       : canDelegate ? 'Review, revise and choose a writer as needed.' : 'Reply to the human brief.',
-    canDelegate && (
+    usesTools && (
+      'You have BotArk room tools (MCP server "botark-room"): room_members, room_read, room_todos, room_todo_add, room_todo_update' +
+      (canDelegate ? ', room_handoff' : '') + (canFinish ? ', room_finish, room_ask_human' : '') + '. ' +
+      (canDelegate ? 'To ask teammates to speak next, call room_handoff with their exact names and your request. ' : '') +
+      (canFinish ? 'When no teammate needs to speak anymore, call room_finish with the complete final answer. ' +
+        'When only the human can decide something, call room_ask_human with one question (and options if it is a choice); the round pauses until they answer. ' : '') +
+      'Use the shared todos to split and track multi-step work. ' +
+      'Call at most one of the routing tools (handoff, finish, ask) per turn, then end your turn with a short reply. Do not write [HANDOFF] or [FINAL] markers.'
+    ),
+    !usesTools && canDelegate && (
       'To ask a teammate to speak next, use @ExactName in your request or put [HANDOFF] ["<botId>"] on the first line. ' +
       'Do not start with [FINAL] when handing off. [FINAL] immediately ends the round and prevents @mentions from being delivered. ' +
       `Bot IDs: ${room.members.map((m) => `@${m.name} = ${JSON.stringify(m.botId)}`).join(', ')}.`
     ),
-    (!room.coordinatorId || isCoordinator) &&
+    !usesTools && canFinish &&
       'Use [FINAL] on its own first line only when no teammate needs to speak anymore and you are giving the final answer to the user.',
     `Human brief: ${brief}`,
+    todoContext(room),
     missedTrigger && `Message that assigned this turn: ${formatPost(missedTrigger)}`,
     context
   ].filter(Boolean).join('\n\n')

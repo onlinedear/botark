@@ -141,6 +141,34 @@ describe('AcpAgent', () => {
     expect(JSON.parse(result.text)).toMatchObject({ mode: 'vibe' })
   })
 
+  it('room turns keep one session per member, attach the room server, and are not stored', async () => {
+    const { agent, saved } = makeAgent()
+    const room = { mcpServers: [{ type: 'http' as const, name: 'botark-room', url: 'http://127.0.0.1:1/mcp', headers: [] }] }
+    const first = await agent.prompt({ conversationId: 'room-turn-1', requestId: 'r1', text: 'state', room })
+    const state = JSON.parse(first.text)
+    expect(state.mcpServers).toEqual(['botark-room'])
+    const second = await agent.prompt({ conversationId: 'room-turn-2', requestId: 'r2', text: 'state', room: { ...room, resume: first.sessionId } })
+    expect(second.sessionId).toBe(first.sessionId)
+    expect(saved).toEqual([])
+    // A one-to-one chat gets no room server.
+    const chat = await agent.prompt({ conversationId: 'bot1', requestId: 'r3', text: 'state' })
+    expect(JSON.parse(chat.text).mcpServers).toEqual([])
+  })
+
+  it('allows its own room tools without asking, only in room sessions', async () => {
+    const { agent } = makeAgent()
+    const room = { mcpServers: [{ type: 'http' as const, name: 'botark-room', url: 'http://127.0.0.1:1/mcp', headers: [] }] }
+    const inRoom = await agent.prompt({ conversationId: 'room-turn-1', requestId: 'r1', text: 'use room tool', room })
+    expect(inRoom.text).toBe('chose:yes')
+    // Outside a room session the same request is a normal approval card.
+    const turn = agent.prompt({ conversationId: 'bot1', requestId: 'r2', text: 'use room tool' })
+    for (let i = 0; i < 50 && !agent.listPermissions().length; i++) await new Promise((r) => setTimeout(r, 20))
+    const pending = agent.listPermissions()[0]!
+    expect(pending).toBeTruthy()
+    agent.decide(pending.id, undefined, 'deny')
+    expect((await turn).text).toBe('chose:no')
+  })
+
   it('ignores a model the agent does not offer', async () => {
     const { agent } = makeAgent(undefined, { preset: askPreset, access: 'agent-rules', model: 'nope' })
     const result = await agent.prompt({ conversationId: 'bot1', requestId: 'r1', text: 'state' })

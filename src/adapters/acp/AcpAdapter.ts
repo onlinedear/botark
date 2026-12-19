@@ -298,7 +298,9 @@ export class AcpAdapter implements PlatformAdapter {
         conversationId,
         requestId,
         text,
-        ...(attachments?.length ? { attachments } : {})
+        ...(attachments?.length ? { attachments } : {}),
+        // Room members keep one ACP session across the room's turns and get the room tools.
+        ...(message.room ? { room: message.room, ...(message.sessionId ? { sessionId: message.sessionId } : {}) } : {})
       })) as {
         messageId?: string
         sessionId?: string

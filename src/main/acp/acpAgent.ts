@@ -24,6 +24,7 @@ import type {
   AcpToolCallInfo
 } from '@shared/ipc'
 import { agentPath, mergeMeta, type AcpPreset } from './acpPresets'
+import { isRoomToolPermission } from './roomMcpServer'
 
 const STREAM_THROTTLE_MS = 80
 const STDERR_TAIL = 2000
@@ -314,18 +315,26 @@ export class AcpAgent {
     }
   }
 
-  /** Create (or resume) the ACP session behind a BotArk conversation. */
-  private async sessionFor(conversationId: string): Promise<string> {
+  /**
+   * Create (or resume) the ACP session behind a BotArk conversation.
+   * Room turns pass the member's session (`resume`) and the room MCP server;
+   * they are not stored per conversation, because each room turn has its own id.
+   */
+  private async sessionFor(
+    conversationId: string,
+    room?: { resume?: string; mcpServers: acp.McpServer[] }
+  ): Promise<string> {
     const info = await this.start()
-    const known = this.sessions.get(conversationId)
+    const known = room ? room.resume : this.sessions.get(conversationId)
     const cwd = this.options.cwd
     const _meta = this.sessionMeta()
+    const mcpServers = room?.mcpServers ?? []
     if (known && this.connectionOwns(known)) return known
     if (known && info.loadSession) {
       this.loading.add(known)
       let loaded: acp.LoadSessionResponse | undefined
       try {
-        loaded = await this.conn().agent.request('session/load', { sessionId: known, cwd, mcpServers: [], ...(_meta ? { _meta } : {}) })
+        loaded = await this.conn().agent.request('session/load', { sessionId: known, cwd, mcpServers, ...(_meta ? { _meta } : {}) })
       } catch {
         // Fall through to a fresh session (the agent forgot it, or load is unsupported here).
       } finally {
@@ -334,25 +343,32 @@ export class AcpAgent {
       if (loaded) {
         await this.applySessionSettings(known, loaded)
         this.liveSessions.add(known)
+        if (room) this.roomSessions.add(known)
         return known
       }
     }
     let created: acp.NewSessionResponse
     try {
-      created = await this.conn().agent.request('session/new', { cwd, mcpServers: [], ...(_meta ? { _meta } : {}) })
+      created = await this.conn().agent.request('session/new', { cwd, mcpServers, ...(_meta ? { _meta } : {}) })
     } catch (error) {
       if (isAuthError(error)) throw new AcpAgentError('needs-login', this.options.preset.loginHint)
       throw new AcpAgentError('protocol', error instanceof Error ? error.message : String(error))
     }
     await this.applySessionSettings(created.sessionId, created)
-    this.sessions.set(conversationId, created.sessionId)
     this.liveSessions.add(created.sessionId)
-    this.options.onSession?.(conversationId, created.sessionId)
+    if (room) {
+      this.roomSessions.add(created.sessionId)
+    } else {
+      this.sessions.set(conversationId, created.sessionId)
+      this.options.onSession?.(conversationId, created.sessionId)
+    }
     return created.sessionId
   }
 
   /** Session ids opened or loaded by the current process. */
   private readonly liveSessions = new Set<string>()
+  /** Live sessions that carry BotArk's room MCP server (their room-tool calls need no confirmation). */
+  private readonly roomSessions = new Set<string>()
 
   private connectionOwns(sessionId: string): boolean {
     return this.liveSessions.has(sessionId)
@@ -420,8 +436,10 @@ export class AcpAgent {
     text: string
     attachments?: AcpAttachmentInput[]
     onAccepted?: () => void
+    /** Collaboration-room turn: resume the member's session and attach the room MCP server. */
+    room?: { resume?: string; mcpServers: acp.McpServer[] }
   }): Promise<{ messageId: string; sessionId: string; text: string; stopReason: string }> {
-    const sessionId = await this.sessionFor(args.conversationId)
+    const sessionId = await this.sessionFor(args.conversationId, args.room)
     const blocks = this.promptBlocks(args.text, args.attachments)
     if (!blocks.length) throw new AcpAgentError('protocol', '消息内容不能为空')
     if (this.turns.has(sessionId)) {
@@ -560,6 +578,13 @@ export class AcpAgent {
   }
 
   private handlePermission(request: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
+    // BotArk's own room tools only route the conversation or read it; asking
+    // the user before every handoff would make the tools useless. Only in
+    // sessions BotArk gave the room server, and only for "allow once".
+    if (this.roomSessions.has(request.sessionId) && isRoomToolPermission(request)) {
+      const allow = request.options.find((o) => o.kind === 'allow_once')
+      if (allow) return Promise.resolve({ outcome: { outcome: 'selected', optionId: allow.optionId } })
+    }
     const id = createId('acpperm')
     const info: AcpPermissionInfo = {
       id,

@@ -1637,6 +1637,35 @@ export type AcpMainEvent =
       busy: boolean
     }
   | { type: 'approvals'; accountId: string; pending: AcpPermissionInfo[] }
+  /** A room member called a room MCP tool; answer with rpc `roomToolResult`. */
+  | {
+      type: 'roomTool'
+      accountId: string
+      callId: string
+      roomId: string
+      botId: string
+      tool: AcpRoomToolName
+      args: Record<string, unknown>
+    }
+
+/** Collaboration-room turn: the session gets BotArk's room MCP tools. */
+export interface AcpRoomContext {
+  roomId: string
+  botId: string
+}
+
+/** Room MCP tools an ACP member can call during its turn. */
+export const ACP_ROOM_TOOLS = [
+  'room_members',
+  'room_read',
+  'room_handoff',
+  'room_finish',
+  'room_ask_human',
+  'room_todos',
+  'room_todo_add',
+  'room_todo_update'
+] as const
+export type AcpRoomToolName = (typeof ACP_ROOM_TOOLS)[number]
 
 export type AcpRpcRequest =
   | {
@@ -1647,10 +1676,15 @@ export type AcpRpcRequest =
       requestId?: string
       text: string
       attachments?: AcpAttachmentInput[]
+      /** Continue this ACP session (room members keep theirs in the room). */
+      sessionId?: string
+      room?: AcpRoomContext
     }
   | { accountId: string; op: 'stopRun'; requestId?: string }
   | { accountId: string; op: 'listApprovals' }
   | { accountId: string; op: 'decideApproval'; approvalId: string; optionId?: string; decision?: string }
+  /** Renderer's answer to a `roomTool` event. */
+  | { accountId: string; op: 'roomToolResult'; callId: string; ok: boolean; result?: unknown; error?: string }
 
 export type AcpRpcResponse =
   | { ok: true; data: unknown }

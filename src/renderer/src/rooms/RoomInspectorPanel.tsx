@@ -24,6 +24,7 @@ import { useBotStore } from '@/store/botStore'
 import { deriveRoomTasks } from '@/workspace/roomTasks'
 import { roomRecipient, type CollabRoom } from './model'
 import { RoomAvatarCluster } from './RoomAvatarCluster'
+import { RoomTodos } from './RoomTodos'
 import { collectOnlineBotIds, memberLiveStatusText } from './RoomGoalStrip'
 import { exportRoomMarkdownFile } from './roomExport'
 export { exportRoomMarkdownFile }
@@ -170,6 +171,14 @@ export function RoomInspectorPanel({ room }: { room: CollabRoom }) {
                     />
                   </div>
                 </div>
+              </Section>
+
+              <Section
+                title={desktopCopy("待办", "Todos")}
+                count={(room.todos ?? []).filter((t) => t.status !== 'done').length || undefined}
+                flush
+              >
+                <RoomTodos room={room} />
               </Section>
 
               <Section title={desktopCopy("成员", "Members")} count={room.members.length} flush>

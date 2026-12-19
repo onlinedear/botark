@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  CircleHelp,
   Copy,
   Pin,
   PinOff,
@@ -50,6 +51,7 @@ import {
   isHumanRoomMessage,
   mentionStartPattern,
   normalizeMentionName,
+  openQuestion,
   roomRecipient,
   splitMentionSegments,
   stripFinalPrefix,
@@ -462,12 +464,16 @@ const RoomMessageRow = memo(function RoomMessageRow({
   members,
   message,
   finalDeliverable,
+  awaitingAnswer = false,
+  onAnswer,
   onMentionReply,
   onExport
 }: {
   members: RoomMember[]
   message: RoomMessage
   finalDeliverable: boolean
+  awaitingAnswer?: boolean
+  onAnswer?: (answer: string) => void
   onMentionReply: (memberName: string) => void
   onExport: (messageId: string) => void
 }) {
@@ -606,8 +612,38 @@ const RoomMessageRow = memo(function RoomMessageRow({
         </div>
 
         {cleanText && (
-          <div className="rounded-2xl bg-bubble px-4 py-3 text-[14px] leading-[22px] text-ink">
+          <div
+            className={cn(
+              'rounded-2xl px-4 py-3 text-[14px] leading-[22px] text-ink',
+              message.question ? 'border border-accent-200 bg-accent-50/60' : 'bg-bubble'
+            )}
+          >
+            {message.question && (
+              <p className="mb-1 flex items-center gap-1 text-[11.5px] font-medium text-accent-700">
+                <CircleHelp className="size-3.5" aria-hidden />
+                {awaitingAnswer ? desktopCopy('等你回答', 'Waiting for your answer') : desktopCopy('向你提问', 'Asked you')}
+              </p>
+            )}
             <MarkdownText text={cleanText} onFileLinkClick={onFileLinkClick} />
+          </div>
+        )}
+        {awaitingAnswer && onAnswer && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {(message.question?.options ?? []).map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => onAnswer(option)}
+                className="press rounded-full border border-line-strong bg-surface px-3 py-1 text-[12.5px] text-ink hover:border-accent-300 hover:bg-accent-50"
+              >
+                {option}
+              </button>
+            ))}
+            <span className="text-[11.5px] text-ink-muted">
+              {message.question?.options?.length
+                ? desktopCopy('或直接在下方输入回答', 'or type your answer below')
+                : desktopCopy('在下方输入回答，会交回给 @{0}', 'Type your answer below; it goes back to @{0}', [message.author])}
+            </span>
           </div>
         )}
         {media}
@@ -637,11 +673,14 @@ const RoomMessageRow = memo(function RoomMessageRow({
 })
 
 const RoomTranscript = memo(function RoomTranscript({
-  members, messages, finalId, onMentionReply, onExport
+  members, messages, finalId, openQuestionId, onAnswer, onMentionReply, onExport
 }: {
   members: RoomMember[]
   messages: RoomMessage[]
   finalId?: string
+  /** The member question still waiting for the human (shows its answer buttons). */
+  openQuestionId?: string
+  onAnswer: (answer: string) => void
   onMentionReply: (name: string) => void
   onExport: (messageId: string) => void
 }) {
@@ -652,6 +691,8 @@ const RoomTranscript = memo(function RoomTranscript({
         members={members}
         message={message}
         finalDeliverable={message.final === true || message.id === finalId}
+        awaitingAnswer={message.id === openQuestionId}
+        onAnswer={onAnswer}
         onMentionReply={onMentionReply}
         onExport={onExport}
       />
@@ -980,6 +1021,8 @@ export function RoomView({ id }: { id: string }) {
               members={room.members}
               messages={liveReply ? [...room.messages, liveReply] : room.messages}
               finalId={room.finalId}
+              openQuestionId={speaker ? undefined : openQuestion(room)?.id}
+              onAnswer={(answer) => void submitBrief(id, answer)}
               onMentionReply={insertMention}
               onExport={exportMessage}
             />

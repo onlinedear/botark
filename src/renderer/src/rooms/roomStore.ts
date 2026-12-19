@@ -10,6 +10,12 @@ import type { Bot } from '@/types'
 import {
   classifyRoomReply,
   freshRoomSession,
+  replyFromSignal,
+  usesRoomTools,
+  openQuestion,
+  ROOM_TODO_LIMIT,
+  type RoomTodo,
+  type RoomTodoStatus,
   isFinal,
   isHumanRoomMessage,
   mentions,
@@ -27,6 +33,7 @@ import {
   type RoomReference
 } from './model'
 import { requestedTool } from './toolRequests'
+import { bindRoomTools, clearTurnSignal, hasTurnSignal, takeTurnSignal } from './roomTools'
 
 export interface RoomTurnProgress {
   turn: number
@@ -98,6 +105,23 @@ const roomStorage: PersistStorage<Pick<RoomState, 'rooms'>> = {
   }
 }
 
+function sanitizeTodos(raw: unknown): RoomTodo[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const todos = raw
+    .filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
+    .filter((t) => typeof t.id === 'string' && typeof t.text === 'string' && t.text.trim())
+    .slice(0, ROOM_TODO_LIMIT)
+    .map((t): RoomTodo => ({
+      id: String(t.id),
+      text: String(t.text).slice(0, 300),
+      status: t.status === 'doing' || t.status === 'done' ? t.status : 'open',
+      ...(typeof t.owner === 'string' && t.owner ? { owner: t.owner } : {}),
+      by: typeof t.by === 'string' ? t.by : 'User',
+      updatedAt: typeof t.updatedAt === 'number' ? t.updatedAt : 0
+    }))
+  return todos.length ? todos : undefined
+}
+
 export const useRooms = create<RoomState>()(
   persist(
     (): RoomState => ({
@@ -132,6 +156,7 @@ export const useRooms = create<RoomState>()(
                 messages: Array.isArray(r.messages) ? (r.messages as RoomMessage[]).map((m) =>
                   r.finalId && m?.id === r.finalId ? { ...m, final: true } : m
                 ) : [],
+                todos: sanitizeTodos(r.todos),
                 mode: r.mode === 'manual' ? ('manual' as const) : ('auto' as const),
                 limit: typeof r.limit === 'number' && r.limit > 0 ? r.limit : 6,
                 brief: typeof r.brief === 'string' ? r.brief : '',
@@ -905,6 +930,7 @@ async function memberReply(
           accountId: member.accountId,
           agentId: member.agentId,
           hermesSessionKey,
+          ...(usesRoomTools(member.platform) ? { room: { roomId: room.id, botId: member.botId } } : {}),
           text: prompt,
           onAccepted: () => { accepted = true },
           signal
@@ -925,7 +951,10 @@ async function memberReply(
     const resolvedSessionId = receipt.sessionId || sessionId
     const incoming = [...replies.values()]
     const reply = collectRoomReply(incoming, member, resolvedSessionId)
-    if (!reply.text && !reply.media.length) throw new RoomTurnError(NO_REPLY_ERROR, true)
+    // A member that only called room_handoff / room_finish still answered.
+    if (!reply.text && !reply.media.length && !hasTurnSignal(room.id, member.botId)) {
+      throw new RoomTurnError(NO_REPLY_ERROR, true)
+    }
     // Interpret a final marker from its own bubble while retaining earlier replies.
     const tail = incoming.findLast((message) => message.text.trim())?.text
     const finalBubble = member.platform === 'grok' && tail && isFinal(tail) && !isFinal(reply.text) ? tail : undefined
@@ -1003,9 +1032,15 @@ export async function submitBrief(
     ...(references.length ? { references } : {})
   }
   try {
-    update(id, (r) => ({ ...r, brief: text, finalId: undefined, messages: [...r.messages, message] }))
+    // An answer to a member's room_ask_human question goes back to that member
+    // (unless the human @-mentioned someone else), in manual rooms too, and
+    // keeps the room's brief: the answer is not a new task.
+    const asked = openQuestion(room)
+    const asker = asked && room.members.find((m) => m.botId === asked.authorBotId)
+    update(id, (r) => ({ ...r, brief: asked && r.brief ? r.brief : text, finalId: undefined, messages: [...r.messages, message] }))
     const coordinator = room.members.find((m) => m.botId === room.coordinatorId)
     const initial = coordinator ? [coordinator] : mentions(text, room.members)
+    if (!coordinator && !initial.length && asker) initial.push(asker)
     if (!initial.length && room.mode === 'auto') {
       const { accounts } = useBotStore.getState()
       const first = room.members.find((member) => {
@@ -1044,6 +1079,7 @@ export async function submitBrief(
       if (!member) continue
       const isCoordinator = member.botId === coordinator?.botId
       if (next.handoff) recordHandoff(id, next.handoff, member.botId)
+      clearTurnSignal(id, member.botId)
       const pendingKey = JSON.stringify([id, turnLockKey(member)])
       useRooms.setState((s) => ({
         speakers: { ...s.speakers, [id]: member.name },
@@ -1102,10 +1138,16 @@ export async function submitBrief(
       const latest = roomById(id)
       if (!latest) break
       // Use the roster from the prompt to resolve names, then deliver by current bot ID.
-      const classified = classifyRoomReply(reply.finalBubble ?? reply.text, member.botId, current.members, latest, reply.media.length > 0)
+      // A room-tool call (room_handoff / room_finish) decides the routing; otherwise read the reply text.
+      const toolSignal = takeTurnSignal(id, member.botId)
+      const classified = toolSignal
+        ? replyFromSignal(toolSignal, reply.text, current.members)
+        : classifyRoomReply(reply.finalBubble ?? reply.text, member.botId, current.members, latest, reply.media.length > 0)
       const currentMembers = new Map(latest.members.map((m) => [m.botId, m]))
       const targets = classified.kind === 'post' ? classified.botIds : []
       const done = classified.kind === 'final'
+      // room_ask_human: post the question and pause the round until the human answers.
+      const asking = classified.kind === 'ask'
       const toolRequest = classified.kind === 'tool'
       const postText = reply.finalBubble
         ? [done ? '[FINAL]' : '', reply.text.slice(0, -reply.finalBubble.length).trimEnd(),
@@ -1116,6 +1158,7 @@ export async function submitBrief(
         author: member.name,
         authorBotId: member.botId,
         ...(done ? { final: true } : {}),
+        ...(asking ? { question: classified.options ? { options: classified.options } : {} } : {}),
         ...(toolRequest || (reply.media.length && !stripFinalPrefix(postText).trim()) ? { localOnly: true } : {}),
         ...(reply.media.length ? { media: reply.media } : {}),
         ...(reply.mediaSource ? { mediaSource: reply.mediaSource } : {}),
@@ -1140,7 +1183,7 @@ export async function submitBrief(
         } : r),
         liveReplies: { ...s.liveReplies, [id]: undefined }
       }))
-      if (done) break
+      if (done || asking) break
       if (toolRequest) {
         let resultText: string
         let toolFailed = false
@@ -1211,3 +1254,34 @@ export async function submitBrief(
     finish()
   }
 }
+
+/** Human edits to the shared todo list (members use the room_todo_* tools). */
+export function addRoomTodo(roomId: string, text: string): void {
+  const body = text.trim().slice(0, 300)
+  if (!body) return
+  update(roomId, (r) => (r.todos?.length ?? 0) >= ROOM_TODO_LIMIT ? r : {
+    ...r,
+    todos: [...(r.todos ?? []), { id: createId('todo'), text: body, status: 'open', by: 'User', updatedAt: Date.now() }]
+  })
+}
+
+export function setRoomTodoStatus(roomId: string, todoId: string, status: RoomTodoStatus): void {
+  update(roomId, (r) => ({
+    ...r,
+    todos: (r.todos ?? []).map((t) => (t.id === todoId ? { ...t, status, updatedAt: Date.now() } : t))
+  }))
+}
+
+export function removeRoomTodo(roomId: string, todoId: string): void {
+  update(roomId, (r) => {
+    const todos = (r.todos ?? []).filter((t) => t.id !== todoId)
+    return { ...r, todos: todos.length ? todos : undefined }
+  })
+}
+
+// Answer ACP members' room-tool calls (see rooms/roomTools.ts).
+const unbindRoomTools = bindRoomTools(
+  (roomId) => ({ room: roomById(roomId), speaker: useRooms.getState().speakers[roomId] }),
+  (roomId, patch) => update(roomId, patch)
+)
+import.meta.hot?.dispose(unbindRoomTools)

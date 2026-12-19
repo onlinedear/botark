@@ -71,6 +71,8 @@ export interface OutgoingMessage {
   accountId: string
   /** Optional platform thread / session id (e.g. Muse session_id). */
   sessionId?: string
+  /** Collaboration-room turn (adapters that offer room tools use it). */
+  room?: { roomId: string; botId: string }
   /** A new Hermes conversation needs its own key on gateways without native sessions. */
   hermesSessionKey?: string
   /** Optional message id being replied to (e.g. Grok reply_to_id). */
