@@ -1,7 +1,7 @@
 import type { ConnectionStatus, PlatformId } from '@adapters/types'
 import { cn } from '@/lib/cn'
 import { initials } from '@/lib/format'
-import { GrokBotMark } from './GrokBotMark'
+import { NotionAvatar } from './NotionAvatar'
 import { StatusDot } from './Status'
 
 const BOT_SIZES = {
@@ -31,14 +31,16 @@ const DOT_SIZES = {
 interface BotAvatarProps {
   emoji?: string
   seed: string
-  /** User photo; wins over the animated GrokBotMark character. */
+  /** User photo; wins over the generated Notion-style face. */
   avatar?: string
+  /** Face variant (see `NotionAvatar`). */
   avatarShape?: string
   avatarColor?: string
   platformId?: PlatformId
   size?: keyof typeof BOT_SIZES
   status?: ConnectionStatus
   isWorking?: boolean
+  /** Accepted for callers of the old animated mark; the static face ignores them. */
   gaze?: [number, number] | null
   followPointer?: boolean
   pokeSignal?: number
@@ -55,9 +57,6 @@ export function BotAvatar({
   size = 'md',
   status,
   isWorking,
-  gaze,
-  followPointer,
-  pokeSignal,
   ringClassName = 'ring-surface',
   className
 }: BotAvatarProps) {
@@ -72,17 +71,7 @@ export function BotAvatar({
           className={cn('object-cover ring-1 ring-line select-none', BOT_SIZES[size])}
         />
       ) : (
-        <GrokBotMark
-          seed={seed}
-          shape={avatarShape}
-          color={avatarColor}
-          status={status}
-          isWorking={isWorking}
-          gaze={gaze}
-          followPointer={followPointer}
-          pokeSignal={pokeSignal}
-          sizePx={BOT_PX[size]}
-        />
+        <NotionAvatar seed={seed} variant={avatarShape} color={avatarColor} sizePx={BOT_PX[size]} />
       )}
       {status && status !== 'online' && (
         <StatusDot

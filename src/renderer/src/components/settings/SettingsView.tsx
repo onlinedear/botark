@@ -6,13 +6,14 @@ import type { PlatformId } from '@adapters/types'
 import { HermesAccountsSettingsPanel } from '@/components/hermes/HermesAccountsSettingsPanel'
 import { DsBotAccountsSettingsPanel } from '@/components/dsbot/DsBotAccountsSettingsPanel'
 import { OrcaAccountsSettingsPanel } from '@/components/orca/OrcaAccountsSettingsPanel'
+import { AcpAccountsSettingsPanel } from '@/components/acp/AcpAccountsSettingsPanel'
 import { PaneHeader } from '@/components/layout/PaneHeader'
 import { MobileSyncSettingsPanel } from '@/components/mobile-sync/MobileSyncSettingsPanel'
 import { ArkMobileLinkSvg } from '@/components/ui/ArkGlyphs'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
-import { platformIcon } from '@/lib/platformIcons'
+import { platformIcon, platformIconFit } from '@/lib/platformIcons'
 import { useBotStore, type BotHubState } from '@/store/botStore'
 import type { BotAccount } from '@/types'
 import { DispatchMcpSettingsPanel } from './DispatchMcpSettingsPanel'
@@ -130,6 +131,20 @@ export function SettingsView() {
       platformId: 'orca',
       count: accountCount('orca')
     },
+    {
+      id: 'kiro-accounts',
+      label: 'Kiro CLI',
+      icon: Server,
+      platformId: 'kiro',
+      count: accountCount('kiro')
+    },
+    {
+      id: 'claude-code-accounts',
+      label: 'Claude Code',
+      icon: Server,
+      platformId: 'claude-code',
+      count: accountCount('claude-code')
+    },
     { id: 'mcp-hub', label: tr('MCP & Workspace'), icon: Server },
     { id: 'dispatch-mcp', label: tr('Dot MCP Connector'), icon: Cable },
     { id: 'mobile-sync', label: tr('Mobile Sync'), icon: Smartphone },
@@ -186,7 +201,7 @@ export function SettingsView() {
                     alt=""
                     aria-hidden
                     draggable={false}
-                    className="size-4 shrink-0 rounded-[4px] object-cover ring-1 ring-line"
+                    className={cn('size-4 shrink-0 rounded-[4px] ring-1 ring-line', platformIconFit(item.platformId))}
                   />
                 ) : item.id === 'mobile-sync' ? (
                   <ArkMobileLinkSvg className="size-4 shrink-0" />
@@ -239,6 +254,8 @@ export function SettingsView() {
             {settingsTab === 'hermes-accounts' && <HermesAccountsSettingsPanel />}
             {settingsTab === 'ds-bot-accounts' && <DsBotAccountsSettingsPanel />}
             {settingsTab === 'orca-accounts' && <OrcaAccountsSettingsPanel />}
+            {settingsTab === 'kiro-accounts' && <AcpAccountsSettingsPanel key="kiro" platformId="kiro" />}
+            {settingsTab === 'claude-code-accounts' && <AcpAccountsSettingsPanel key="claude-code" platformId="claude-code" />}
             {settingsTab === 'dispatch-mcp' && <DispatchMcpSettingsPanel />}
             {settingsTab === 'mobile-sync' && <MobileSyncSettingsPanel />}
             <ProxyPoolSection

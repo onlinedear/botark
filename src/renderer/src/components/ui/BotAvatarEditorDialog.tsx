@@ -1,18 +1,17 @@
 import { desktopCopy, useDesktopLocale } from '@/lib/desktopCopy'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { RefreshCw, Sparkles } from 'lucide-react'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
 import {
   BOT_COLORS,
-  BOT_SHAPES,
-  GrokBotMark,
-  getBotColorHex,
+  NotionAvatar,
+  DEFAULT_VARIANT,
+  avatarVariantsPage,
+  botColorHex,
   resolveBotColor,
-  resolveBotShape,
-  type BotColorId,
-  type BotShape
-} from '@/components/ui/GrokBotMark'
+  type BotColorId
+} from '@/components/ui/NotionAvatar'
 import { avatarFromFile } from '@/lib/avatarImage'
 import { getBridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -27,9 +26,9 @@ interface BotAvatarEditorDialogProps {
 }
 
 /**
- * Mirrors Grok Bot's `AgentAvatarEditor` (`Bot | Photo` tabs):
- * - Bot tab: live interactive GrokBotMark preview + 26 shapes grid (5 per row) + 11 colors row
- * - Photo tab: upload custom image or switch back to animated Bot
+ * Avatar editor (`Bot | Photo` tabs):
+ * - Bot tab: preview + a page of Notion-style faces (with "more") + background colors
+ * - Photo tab: upload custom image or switch back to the generated face
  */
 export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEditorDialogProps) {
   useDesktopLocale()
@@ -38,7 +37,7 @@ export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEdit
   const setBotCharacter = useBotStore((s) => s.setBotCharacter)
   const renameBot = useBotStore((s) => s.renameBot)
   const [tab, setTab] = useState<'bot' | 'upload'>(bot.avatar ? 'upload' : 'bot')
-  const [poke, setPoke] = useState(0)
+  const [page, setPage] = useState(0)
   const [syncingMuse, setSyncingMuse] = useState(false)
   const [museSyncHint, setMuseSyncHint] = useState<string>()
   const [avatarError, setAvatarError] = useState<string>()
@@ -113,23 +112,26 @@ export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEdit
     }
   }
 
-  const currentShape = resolveBotShape(bot.id, bot.avatarShape)
+  /** Face variant; empty = the bot's default face (seeded by its id alone). */
+  const currentVariant = bot.avatarShape === DEFAULT_VARIANT ? '' : (bot.avatarShape ?? '')
   const currentColor = resolveBotColor(bot.id, bot.avatarColor)
-  const isDark = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
+  // First cell of the first page is the default face, so a bot can always go back to it.
+  const variants = page === 0 ? ['', ...avatarVariantsPage(0).slice(1)] : avatarVariantsPage(page)
 
-  const selectShape = (shape: BotShape) => {
+  const selectVariant = (variant: string) => {
     invalidateSelection()
     if (bot.avatar) setBotAvatar(bot.id, undefined)
-    setBotCharacter(bot.id, { shape, color: bot.avatarColor ?? currentColor })
-    setPoke((n) => n + 1)
+    // An empty shape would be ignored by the store (`?? previous`), so store a marker for "default".
+    setBotCharacter(bot.id, { shape: variant || DEFAULT_VARIANT, color: bot.avatarColor ?? currentColor })
   }
 
   const selectColor = (color: BotColorId) => {
     invalidateSelection()
     if (bot.avatar) setBotAvatar(bot.id, undefined)
-    setBotCharacter(bot.id, { shape: bot.avatarShape ?? currentShape, color })
-    setPoke((n) => n + 1)
+    setBotCharacter(bot.id, { shape: bot.avatarShape, color })
   }
+
+  const isSelected = (variant: string) => !bot.avatar && currentVariant === variant
 
   return (
     <Dialog open={open} onOpenChange={changeOpen} title={t('Bot appearance')} className="max-w-[360px]">
@@ -181,49 +183,42 @@ export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEdit
 
       {tab === 'bot' ? (
         <div className="flex flex-col items-center gap-3">
-          {/* Live Interactive Character Stage */}
-          <div
-            onClick={() => setPoke((n) => n + 1)}
-            title="Click to poke!"
-            className="flex size-24 cursor-pointer items-center justify-center rounded-2xl bg-hover/60 transition-transform active:scale-95"
-          >
-            <GrokBotMark
-              seed={bot.id}
-              shape={currentShape}
-              color={currentColor}
-              sizePx={72}
-              followPointer
-              pokeSignal={poke}
-            />
-          </div>
+          <NotionAvatar seed={bot.id} variant={currentVariant} color={currentColor} sizePx={88} />
 
-          {/* 26 Shapes Grid (5 columns like Grok Bot) */}
-          <div
-            aria-label="Bot shapes"
-            className="grid max-h-[210px] w-full grid-cols-5 gap-1.5 overflow-y-auto rounded-xl bg-hover/40 p-2"
-          >
-            {BOT_SHAPES.map((s) => {
-              const selected = !bot.avatar && currentShape === s
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  title={s}
-                  aria-pressed={selected}
-                  onClick={() => selectShape(s)}
-                  className={cn(
-                    'press-icon flex size-12 items-center justify-center rounded-xl transition-all',
-                    selected ? 'bg-surface ring-2 ring-ink shadow-soft' : 'hover:bg-surface/70'
-                  )}
-                >
-                  <GrokBotMark seed={bot.id} shape={s} color={currentColor} sizePx={36} isPaused />
-                </button>
-              )
-            })}
+          <div className="w-full rounded-xl bg-hover/40 p-2">
+            <div aria-label={t('Bot faces')} className="grid w-full grid-cols-5 gap-1.5">
+              {variants.map((variant) => {
+                const selected = isSelected(variant)
+                return (
+                  <button
+                    key={variant || 'default'}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => selectVariant(variant)}
+                    className={cn(
+                      'press-icon flex size-12 items-center justify-center rounded-xl transition-all',
+                      selected ? 'bg-surface ring-2 ring-ink shadow-soft' : 'hover:bg-surface/70'
+                    )}
+                  >
+                    <NotionAvatar seed={bot.id} variant={variant} color={currentColor} sizePx={40} />
+                  </button>
+                )
+              })}
+            </div>
+            <div className="mt-1.5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPage((p) => p + 1)}
+                className="press inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] text-ink-secondary hover:bg-surface hover:text-ink"
+              >
+                <RefreshCw className="size-3" aria-hidden />
+                {t('More faces')}
+              </button>
+            </div>
           </div>
 
           {/* 11 Colors Palette */}
-          <div aria-label="Bot colors" className="flex flex-wrap items-center justify-center gap-1.5 py-1">
+          <div aria-label="Bot colors" className="flex flex-wrap items-center justify-center gap-1 py-1">
             {BOT_COLORS.map((c) => {
               const selected = !bot.avatar && currentColor === c.id
               return (
@@ -238,7 +233,7 @@ export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEdit
                     selected && 'scale-110 ring-2 ring-ink ring-offset-2 ring-offset-surface'
                   )}
                 >
-                  <span className="size-4.5 rounded-full" style={{ backgroundColor: getBotColorHex(c.id, isDark) }} />
+                  <span className="size-4.5 rounded-full ring-1 ring-black/10" style={{ backgroundColor: botColorHex(c.id) }} />
                 </button>
               )
             })}
@@ -249,9 +244,7 @@ export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEdit
           {bot.avatar ? (
             <img src={bot.avatar} alt="" className="size-24 rounded-full object-cover ring-1 ring-line" />
           ) : (
-            <div className="flex size-24 items-center justify-center rounded-full bg-hover">
-              <GrokBotMark seed={bot.id} shape={currentShape} color={currentColor} sizePx={64} />
-            </div>
+            <NotionAvatar seed={bot.id} variant={currentVariant} color={currentColor} sizePx={96} />
           )}
           <input
             ref={fileRef}
@@ -278,7 +271,7 @@ export function BotAvatarEditorDialog({ bot, open, onOpenChange }: BotAvatarEdit
                   setTab('bot')
                 }}
               >
-                {t('Use animated Bot')}
+                {t('Use generated avatar')}
               </Button>
             )}
           </div>

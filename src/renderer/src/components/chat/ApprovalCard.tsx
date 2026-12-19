@@ -170,10 +170,10 @@ function Card({
   )
 }
 
-/** Pending Muse or Grok Bot permission requests for the bot's active account, shown above the composer. */
+/** Pending Muse, Grok Bot or local ACP agent permission requests for the bot's active account, shown above the composer. */
 interface ChatApprovalsProps {
   accountId: string
-  platformId?: 'meta-muse' | 'grok'
+  platformId?: 'meta-muse' | 'grok' | 'kiro' | 'claude-code'
   agentId?: string
 }
 

@@ -23,6 +23,7 @@ import { DocumentCanvasPane } from './NativeDocumentDialog'
 import { ShareConversationDialog } from './ShareConversationDialog'
 import { t } from '@/lib/i18n'
 import { ChatApprovals } from './ApprovalCard'
+import { isAcpPlatform, acpAccountsTab } from '@adapters/platforms'
 
 const NO_MESSAGES: ChatMessage[] = []
 const NO_ACCOUNTS: BotAccount[] = []
@@ -47,7 +48,9 @@ const PLATFORM_LOGIN_LABELS: Record<PlatformId, string> = {
   antigravity: '使用 Antigravity 登录',
   cue: '使用 Cue 登录',
   'ds-bot': '配置 DS Bot 连接',
-  orca: '配置 Orca 连接'
+  orca: '配置 Orca 连接',
+  kiro: '配置 Kiro CLI 连接',
+  'claude-code': '配置 Claude Code 连接'
 }
 
 function ConversationIntro({
@@ -211,6 +214,10 @@ export function ChatArea() {
       case 'orca':
         useBotStore.getState().setSettingsOpen(true, 'orca-accounts')
         return
+      case 'kiro':
+      case 'claude-code':
+        useBotStore.getState().setSettingsOpen(true, acpAccountsTab(bot.platformId))
+        return
     }
   }
 
@@ -268,7 +275,7 @@ export function ChatArea() {
             ) : (
               <MessageList bot={bot} messages={messages} accounts={accounts} typing={typing} onRetry={onRetry} />
             )}
-            {(bot.platformId === 'meta-muse' || bot.platformId === 'grok') && activeAccount && (
+            {(bot.platformId === 'meta-muse' || bot.platformId === 'grok' || isAcpPlatform(bot.platformId)) && activeAccount && (
               <ChatApprovals
                 accountId={activeAccount.id}
                 platformId={bot.platformId}

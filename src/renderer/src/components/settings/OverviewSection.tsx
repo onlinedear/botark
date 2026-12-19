@@ -8,7 +8,8 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/compo
 import { Select } from '@/components/ui/Select'
 import { StatusBadge } from '@/components/ui/Status'
 import { useT } from '@/lib/i18n'
-import { platformIcon } from '@/lib/platformIcons'
+import { cn } from '@/lib/cn'
+import { platformIcon, platformIconFit } from '@/lib/platformIcons'
 import { NEW_ROOM_ID } from '@/rooms/roomExport'
 import { useRooms } from '@/rooms/roomStore'
 import { useBotStore } from '@/store/botStore'
@@ -35,7 +36,9 @@ const PLATFORMS = [
   { id: 'antigravity', tab: 'antigravity-accounts', desc: 'Google Cloud' },
   { id: 'cue', tab: 'cue-accounts', desc: 'Cue native / API' },
   { id: 'ds-bot', tab: 'ds-bot-accounts', desc: 'DSH open-source team' },
-  { id: 'orca', tab: 'orca-accounts', desc: 'Orca CLI bots' }
+  { id: 'orca', tab: 'orca-accounts', desc: 'Orca CLI bots' },
+  { id: 'kiro', tab: 'kiro-accounts', desc: 'Local CLI · ACP' },
+  { id: 'claude-code', tab: 'claude-code-accounts', desc: 'Local CLI · ACP adapter' }
 ] as const
 
 export function OverviewSection({
@@ -143,7 +146,7 @@ export function OverviewSection({
                     alt=""
                     aria-hidden
                     draggable={false}
-                    className="size-7 shrink-0 rounded-lg object-cover ring-1 ring-line"
+                    className={cn('size-7 shrink-0 rounded-lg ring-1 ring-line', platformIconFit(platform.id))}
                   />
                 )}
                 <div className="min-w-0">
@@ -314,7 +317,7 @@ export function OverviewSection({
                               alt=""
                               aria-hidden
                               draggable={false}
-                              className="size-3 shrink-0 rounded-[3px] object-cover"
+                              className={cn('size-3 shrink-0 rounded-[3px]', platformIconFit(bot.platformId))}
                             />
                           )}
                           {PLATFORM_LABELS[bot.platformId] ?? bot.platformId}

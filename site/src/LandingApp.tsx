@@ -19,7 +19,7 @@ import {
   Terminal,
   Zap
 } from 'lucide-react'
-import { GrokBotMark } from '@/components/ui/GrokBotMark'
+import { NotionAvatar } from '@/components/ui/NotionAvatar'
 import {
   DEMO_BOTS,
   MASCOT_LAB_PRESETS,
@@ -129,8 +129,6 @@ export function LandingApp() {
   // Interactive Hero BotArk Workspace state
   const [selectedBotId, setSelectedBotId] = useState<string>(DEMO_BOTS[0]!.id)
   const [workbenchOpen, setWorkbenchOpen] = useState(true)
-  const [heroPoke, setHeroPoke] = useState(0)
-  const [ctaHovered, setCtaHovered] = useState(false)
 
   // Live streaming demo inside Hero Workspace
   const [streamedTurn, setStreamedTurn] = useState<{
@@ -237,7 +235,6 @@ export function LandingApp() {
 
   // Mascot Motion Lab Playground
   const [mascotMood, setMascotMood] = useState<MascotMood>('happy')
-  const [mascotPokes, setMascotPokes] = useState<Record<string, number>>({})
 
   // Copy git clone snippet
   const [copiedClone, setCopiedClone] = useState(false)
@@ -319,28 +316,9 @@ export function LandingApp() {
         <section className="mx-auto max-w-6xl px-4 pt-12 pb-8 text-center sm:px-6 sm:pt-16">
           {/* Interactive Living 3D Mascot Pill (follows pointer across the entire hero!) */}
           <div className="mb-6 inline-flex items-center gap-3 rounded-full border border-white/12 bg-white/[0.045] py-1.5 pr-4 pl-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-md">
-            <button
-              type="button"
-              onClick={() => setHeroPoke((n) => n + 1)}
-              title={L('点我翻滚一下！', 'Click to poke me!')}
-              className="grid size-9 cursor-pointer place-items-center rounded-full bg-white/8 transition hover:scale-105 active:scale-95"
-            >
-              <GrokBotMark
-                seed="botark-hero-spirit"
-                shape="blob"
-                color="black"
-                grokState={
-                  streamedTurn?.streaming
-                    ? 'working'
-                    : ctaHovered
-                      ? 'happy'
-                      : 'idle'
-                }
-                followPointer
-                pokeSignal={heroPoke}
-                sizePx={30}
-              />
-            </button>
+            <span className="grid size-9 place-items-center rounded-full bg-white/8">
+              <NotionAvatar seed="botark-hero-spirit" variant="blob" color="black" sizePx={30} />
+            </span>
             <span className="text-[13px] font-medium text-slate-200">
               {L(
                 '把 Muse、ChatGPT Dot、Hark、Hermes 像 Grok Bot 一样收进同一个原生桌面端',
@@ -373,8 +351,6 @@ export function LandingApp() {
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <a
               href={isWin ? RELEASE_URLS.winX64 : RELEASE_URLS.macArm}
-              onMouseEnter={() => setCtaHovered(true)}
-              onMouseLeave={() => setCtaHovered(false)}
               className="group inline-flex h-12 items-center gap-2.5 rounded-2xl bg-gradient-to-b from-blue-500 to-blue-600 px-6 text-[15px] font-semibold text-white shadow-[0_12px_32px_-8px_rgba(37,99,235,0.65),inset_0_1px_0_rgba(255,255,255,0.3)] transition hover:-translate-y-0.5 hover:from-blue-400 hover:to-blue-500"
             >
               {isWin ? <Monitor className="size-4.5" /> : <Apple className="size-4.5" />}
@@ -522,13 +498,7 @@ export function LandingApp() {
                         stageMode === 'hopping' ? ag.hopClass : ''
                       }`}
                     >
-                      <GrokBotMark
-                        seed={`hop-${ag.key}-${replayNonce}`}
-                        shape={ag.shape}
-                        color={ag.color}
-                        grokState="happy"
-                        sizePx={46}
-                      />
+                      <NotionAvatar seed={`hop-${ag.key}-${replayNonce}`} variant={ag.shape} color={ag.color} sizePx={46} />
                       <div className="text-left">
                         <div className="flex items-center gap-1.5">
                           <img
@@ -595,14 +565,7 @@ export function LandingApp() {
                       </span>
                     </div>
                     <div className="flex items-center gap-3">
-                      <GrokBotMark
-                        seed={`chaos-${idx}`}
-                        shape={win.shape}
-                        color={win.color}
-                        grokState="blocked"
-                        followPointer
-                        sizePx={38}
-                      />
+                      <NotionAvatar seed={`chaos-${idx}`} variant={win.shape} color={win.color} sizePx={38} />
                       <p className="text-left text-[12px] leading-snug text-rose-200/90">{win.err}</p>
                     </div>
                   </div>
@@ -696,8 +659,6 @@ export function LandingApp() {
                       <div className="flex flex-col gap-1">
                         {DEMO_BOTS.map((bot) => {
                           const selected = bot.id === activeBot.id
-                          const isStreamingThis =
-                            streamedTurn?.botId === bot.id && streamedTurn.streaming
                           return (
                             <button
                               key={bot.id}
@@ -713,20 +674,7 @@ export function LandingApp() {
                               }`}
                             >
                               <div className="relative shrink-0">
-                                <GrokBotMark
-                                  seed={`sidebar-${bot.id}`}
-                                  shape={bot.shape}
-                                  color={bot.color}
-                                  grokState={
-                                    isStreamingThis
-                                      ? 'working'
-                                      : selected
-                                        ? 'happy'
-                                        : 'idle'
-                                  }
-                                  followPointer={selected}
-                                  sizePx={30}
-                                />
+                                <NotionAvatar seed={`sidebar-${bot.id}`} variant={bot.shape} color={bot.color} sizePx={30} />
                                 <img
                                   src={PLATFORM_ICONS[bot.platform]}
                                   alt={bot.platformLabel}
@@ -772,18 +720,7 @@ export function LandingApp() {
                       {/* Active Bot Header */}
                       <div className="mb-4 flex items-center justify-between border-b border-white/8 pb-3">
                         <div className="flex items-center gap-2.5">
-                          <GrokBotMark
-                            seed={`header-${activeBot.id}`}
-                            shape={activeBot.shape}
-                            color={activeBot.color}
-                            grokState={
-                              streamedTurn?.botId === activeBot.id && streamedTurn.streaming
-                                ? 'working'
-                                : 'happy'
-                            }
-                            followPointer
-                            sizePx={28}
-                          />
+                          <NotionAvatar seed={`header-${activeBot.id}`} variant={activeBot.shape} color={activeBot.color} sizePx={28} />
                           <div>
                             <div className="flex items-center gap-2">
                               <span className="text-[14px] font-bold text-white">
@@ -812,12 +749,7 @@ export function LandingApp() {
                           ) : (
                             <div key={idx} className="flex items-start gap-2.5">
                               <div className="mt-0.5 shrink-0">
-                                <GrokBotMark
-                                  seed={`msg-${activeBot.id}-${idx}`}
-                                  shape={activeBot.shape}
-                                  color={activeBot.color}
-                                  sizePx={24}
-                                />
+                                <NotionAvatar seed={`msg-${activeBot.id}-${idx}`} variant={activeBot.shape} color={activeBot.color} sizePx={24} />
                               </div>
                               <div className="max-w-[88%] space-y-1.5 text-left">
                                 {m.tool && (
@@ -844,13 +776,7 @@ export function LandingApp() {
                             </div>
                             <div className="flex items-start gap-2.5">
                               <div className="mt-0.5 shrink-0">
-                                <GrokBotMark
-                                  seed={`stream-${activeBot.id}`}
-                                  shape={activeBot.shape}
-                                  color={activeBot.color}
-                                  grokState={streamedTurn.streaming ? 'working' : 'happy'}
-                                  sizePx={24}
-                                />
+                                <NotionAvatar seed={`stream-${activeBot.id}`} variant={activeBot.shape} color={activeBot.color} sizePx={24} />
                               </div>
                               <div className="max-w-[88%] space-y-1.5 text-left">
                                 <div className="inline-flex items-center gap-1.5 rounded-lg border border-blue-400/30 bg-blue-500/10 px-2.5 py-1 font-mono text-[11px] text-blue-200">
@@ -1041,14 +967,7 @@ export function LandingApp() {
                       style={{ animationDelay: `${idx * 70}ms` }}
                       className="ark-bot-pop flex items-center gap-3 rounded-2xl border border-white/10 bg-black/35 p-3"
                     >
-                      <GrokBotMark
-                        seed={`roster-${grokSyncKey}-${idx}`}
-                        shape={item.shape}
-                        color={item.color}
-                        grokState="happy"
-                        followPointer
-                        sizePx={36}
-                      />
+                      <NotionAvatar seed={`roster-${grokSyncKey}-${idx}`} variant={item.shape} color={item.color} sizePx={36} />
                       <div className="min-w-0">
                         <p className="truncate text-[13.5px] font-bold text-white">{item.name}</p>
                         <p className="truncate text-[11.5px] text-slate-400">{item.desc}</p>
@@ -1285,28 +1204,16 @@ export function LandingApp() {
 
             <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-8">
               {MASCOT_LAB_PRESETS.map((item) => (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() =>
-                    setMascotPokes((prev) => ({ ...prev, [item.id]: (prev[item.id] ?? 0) + 1 }))
-                  }
-                  className="group flex cursor-pointer flex-col items-center gap-2.5 rounded-2xl border border-white/8 bg-white/[0.03] p-4 transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.07]"
+                  className="group flex flex-col items-center gap-2.5 rounded-2xl border border-white/8 bg-white/[0.03] p-4 transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.07]"
                 >
-                  <GrokBotMark
-                    seed={`lab-${item.id}`}
-                    shape={item.shape}
-                    color={item.color}
-                    grokState={mascotMood}
-                    followPointer
-                    pokeSignal={mascotPokes[item.id] ?? 0}
-                    sizePx={56}
-                  />
+                  <NotionAvatar seed={`lab-${item.id}`} variant={item.shape} color={item.color} sizePx={56} />
                   <div className="text-center">
                     <p className="text-[12.5px] font-bold text-white">{item.name}</p>
                     <p className="text-[11px] text-slate-400">{item.role[lang]}</p>
                   </div>
-                </button>
+                </div>
               ))}
             </div>
           </div>

@@ -1,6 +1,6 @@
 import type { PlatformDescriptor } from '@adapters/types'
 import { cn } from '@/lib/cn'
-import { platformIcon } from '@/lib/platformIcons'
+import { isBareMark, platformIcon } from '@/lib/platformIcons'
 
 interface PlatformGlyphProps {
   platform: PlatformDescriptor
@@ -18,6 +18,22 @@ const SIZES = {
 export function PlatformGlyph({ platform, size = 'sm', className }: PlatformGlyphProps) {
   const available = platform.availability === 'available'
   const icon = platformIcon(platform.id)
+  if (icon && isBareMark(platform.id)) {
+    // Transparent mark: draw the tile ourselves and inset the mark inside it.
+    return (
+      <span
+        aria-hidden
+        className={cn(
+          'grid shrink-0 place-items-center bg-surface ring-1 ring-line',
+          SIZES[size],
+          !available && 'opacity-70',
+          className
+        )}
+      >
+        <img src={icon} alt="" draggable={false} className="size-[68%] object-contain" />
+      </span>
+    )
+  }
   if (icon) {
     return (
       <img

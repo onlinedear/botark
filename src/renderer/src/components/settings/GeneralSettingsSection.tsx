@@ -15,6 +15,7 @@ import { clearWorkspacePersistence, useBotStore } from '@/store/botStore'
 import { usePrefsStore, type Locale, type ThemePref } from '@/store/prefsStore'
 import { errorMessage, PLATFORM_LABELS } from './PlatformAccountsSection'
 import type { SettingsActivity } from './SettingsView'
+import { isAcpPlatform } from '@adapters/platforms'
 
 const PURGED_VAULT_STORES = new Set([
   'proxy', 'proxy-pool', 'grok-tokens', 'dot-tokens', 'cue-tokens', 'hermes-accounts', 'dsbot-accounts', 'secrets-vault'
@@ -77,7 +78,9 @@ async function purgeCredentials() {
     antigravity: bridge?.antigravity,
     cue: bridge?.cue,
     'ds-bot': bridge?.dsBot,
-    orca: bridge?.orca
+    orca: bridge?.orca,
+    kiro: bridge?.acp,
+    'claude-code': bridge?.acp
   }
   const grokSessionIds = listGrokAuthAccountIds()
   for (const id of grokSessionIds) {
@@ -112,7 +115,7 @@ async function purgeCredentials() {
       const status = await auth.clearAuth(id)
       if (status?.signedIn) throw new Error(t('The account is still signed in'))
     })
-    if (platformId === 'hermes' || platformId === 'ds-bot' || platformId === 'orca') partitionIds.delete(id)
+    if (platformId === 'hermes' || platformId === 'ds-bot' || platformId === 'orca' || isAcpPlatform(platformId)) partitionIds.delete(id)
     if (cleared) signedOutIds.add(id)
   }))
 

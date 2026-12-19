@@ -18,6 +18,8 @@ import {
   HARK_CHANNELS,
   HERMES_CHANNELS,
   ORCA_CHANNELS,
+  ACP_CHANNELS,
+  type AcpMainEvent,
   MUSE_CHANNELS,
   UPDATE_CHANNELS,
   VAULT_CHANNELS,
@@ -281,6 +283,19 @@ const bridge: BotHubBridge = {
       const handler = (_event: unknown, payload: OrcaMainEvent) => listener(payload)
       ipcRenderer.on(ORCA_CHANNELS.event, handler)
       return () => ipcRenderer.removeListener(ORCA_CHANNELS.event, handler)
+    }
+  },
+  acp: {
+    configure: (request) => ipcRenderer.invoke(ACP_CHANNELS.configure, request),
+    detect: (request) => ipcRenderer.invoke(ACP_CHANNELS.detect, request),
+    authStatus: (accountId) => ipcRenderer.invoke(ACP_CHANNELS.authStatus, accountId),
+    listAccounts: () => ipcRenderer.invoke(ACP_CHANNELS.listAccounts),
+    clearAuth: (accountId) => ipcRenderer.invoke(ACP_CHANNELS.clearAuth, accountId),
+    rpc: (request) => ipcRenderer.invoke(ACP_CHANNELS.rpc, request),
+    onEvent: (listener) => {
+      const handler = (_event: unknown, payload: AcpMainEvent) => listener(payload)
+      ipcRenderer.on(ACP_CHANNELS.event, handler)
+      return () => ipcRenderer.removeListener(ACP_CHANNELS.event, handler)
     }
   },
   slack: {

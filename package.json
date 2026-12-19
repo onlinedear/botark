@@ -53,6 +53,10 @@
     "zustand": "^5.1.0"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "^2.15.0",
+    "@dicebear/core": "^9.4.3",
+    "@dicebear/notionists": "^9.4.3",
+    "@lobehub/icons-static-svg": "^1.107.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@slack/socket-mode": "^3.2.0",
     "@slack/web-api": "^8.8.0",

@@ -1,7 +1,7 @@
 import { desktopCopy, desktopNotice, useDesktopLocale } from '@/lib/desktopCopy'
 import { GeminiConnectForm } from '@/components/gemini/GeminiConnectForm'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { getPlatform } from '@adapters/platforms'
+import { getPlatform, isAcpPlatform, type AcpPlatformId } from '@adapters/platforms'
 import { adapterRegistry } from '@adapters/registry'
 import type { PlatformId } from '@adapters/types'
 import { createId } from '@shared/id'
@@ -9,6 +9,7 @@ import { Camera, ChevronLeft, ChevronRight, ExternalLink, ListPlus, Plus, Refres
 import { MuseBatchImport } from './MuseBatchImport'
 import { DsBotConnectForm } from '@/components/dsbot/DsBotConnectForm'
 import { OrcaConnectForm } from '@/components/orca/OrcaConnectForm'
+import { AcpConnectForm } from '@/components/acp/AcpConnectForm'
 import { ArkRelayOrbSvg } from '@/components/ui/ArkGlyphs'
 import { BotAvatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
@@ -77,6 +78,9 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
   const [dsBotConnectOpen, setDsBotConnectOpen] = useState(false)
   const [orcaConnectOpen, setOrcaConnectOpen] = useState(false)
   const [orcaReady, setOrcaReady] = useState<{ handle: string; displayName: string } | null>(null)
+  /** Local ACP agent (Kiro CLI, …) being connected, then confirmed ready. */
+  const [acpConnectFor, setAcpConnectFor] = useState<AcpPlatformId | null>(null)
+  const [acpReady, setAcpReady] = useState<{ handle: string; displayName: string } | null>(null)
   const activeGeminiAccount = useRef<string | null>(null)
   activeGeminiAccount.current = geminiOpen ? login.accountId : null
   const { phase } = login
@@ -97,8 +101,9 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
       (a.status === 'online' || a.status === 'busy' || a.status === 'attention')
   )
 
-  // If opened with `initialPlatform === 'grok'` (e.g. from onboarding or CLI `--open-grok-login`),
-  // jump straight into Grok login or account picker automatically!
+  // If opened with an `initialPlatform` (a platform card's "Add now", a settings
+  // page, or CLI `--open-grok-login`), jump straight into that platform's flow.
+  // Without one, the dialog shows the full platform list.
   const autoStartedRef = useRef(false)
   useEffect(() => () => {
     autoStartedRef.current = false
@@ -133,6 +138,14 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
     } else if (initialPlatform === 'orca') {
       autoStartedRef.current = true
       setOrcaConnectOpen(true)
+    } else if (isAcpPlatform(initialPlatform)) {
+      autoStartedRef.current = true
+      setAcpConnectFor(initialPlatform)
+    } else if (adapterRegistry.has(initialPlatform)) {
+      // Any other platform (meta-muse, dot, hark, future adapters) opens its
+      // own login flow, so no platform depends on a hard-coded branch here.
+      autoStartedRef.current = true
+      login.start(initialPlatform)
     }
   }, [open, initialPlatform, isCurrentWizard, liveGrokAccounts.length])
 
@@ -174,6 +187,9 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
     if (orcaReady && !created.current) {
       void window.electron?.orca?.clearAuth?.(login.accountId).catch(() => undefined)
     }
+    if (acpReady && !created.current) {
+      void window.electron?.acp?.clearAuth?.(login.accountId).catch(() => undefined)
+    }
     login.discard()
     onClose()
   }
@@ -197,6 +213,10 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
     }
     if (platformId === 'orca') {
       setOrcaConnectOpen(true)
+      return
+    }
+    if (isAcpPlatform(platformId)) {
+      setAcpConnectFor(platformId)
       return
     }
     login.start(platformId)
@@ -233,8 +253,8 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
         {
           key: login.accountId,
           accountId: login.accountId,
-          displayName: hermesReady?.displayName || orcaReady?.displayName || name,
-          handle: hermesReady?.handle || orcaReady?.handle || ''
+          displayName: hermesReady?.displayName || orcaReady?.displayName || acpReady?.displayName || name,
+          handle: hermesReady?.handle || orcaReady?.handle || acpReady?.handle || ''
         }
       ]
     })
@@ -247,8 +267,10 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
   const title = batch
     ? t('Batch import Muse accounts')
     : geminiOpen ? t('Configure Gemini connection')
-    : hermesReady || orcaReady
+    : hermesReady || orcaReady || acpReady
       ? t('Set up your bot')
+      : acpConnectFor && phase.kind === 'idle'
+        ? desktopCopy('连接 {0}', 'Connect {0}', [getPlatform(acpConnectFor).name])
       : hermesConnectOpen && phase.kind === 'idle'
         ? t('Connect Hermes')
         : dsBotConnectOpen && phase.kind === 'idle'
@@ -304,6 +326,18 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
             onClick={() => {
               login.discard()
               setDsBotConnectOpen(false)
+            }}
+            className="-ml-1"
+          >
+            <ChevronLeft />
+          </IconButton>
+        ) : acpConnectFor && !acpReady && phase.kind === 'idle' ? (
+          <IconButton
+            label={t('Back')}
+            size="sm"
+            onClick={() => {
+              login.discard()
+              setAcpConnectFor(null)
             }}
             className="-ml-1"
           >
@@ -460,7 +494,34 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
               onDone={(name, avatar) => finish('orca', name, avatar)}
             />
           )}
-          {!batch && phase.kind === 'idle' && !grokAccountChoiceOpen && !geminiOpen && !hermesConnectOpen && !hermesReady && !dsBotConnectOpen && !orcaConnectOpen && !orcaReady && (
+          {!batch && phase.kind === 'idle' && acpConnectFor && !acpReady && (
+            <div key="acp-connect" className="pt-1">
+              <AcpConnectForm
+                accountId={login.accountId}
+                presetId={acpConnectFor}
+                onConnected={(info) => {
+                  if (!isCurrentWizard()) return
+                  setAcpReady(info)
+                }}
+              />
+            </div>
+          )}
+          {!batch && phase.kind === 'idle' && acpConnectFor && acpReady && (
+            <NameStep
+              key="acp-name"
+              platformId={acpConnectFor}
+              isCurrentWizard={isCurrentWizard}
+              template={template}
+              onTemplate={setTemplate}
+              defaultName={freshName(
+                localizeTemplate(template, locale).name || getPlatform(acpConnectFor).name,
+                bots.map((b) => b.name)
+              )}
+              takenNames={bots.map((b) => b.name)}
+              onDone={(name, avatar) => finish(acpConnectFor, name, avatar)}
+            />
+          )}
+          {!batch && phase.kind === 'idle' && !grokAccountChoiceOpen && !geminiOpen && !hermesConnectOpen && !hermesReady && !dsBotConnectOpen && !orcaConnectOpen && !orcaReady && !acpConnectFor && (
             <PlatformStep
               key="platform"
               listRef={listRef}

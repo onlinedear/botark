@@ -1,0 +1,307 @@
+import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import {
+  ACP_CHANNELS,
+  type AcpAttachmentInput,
+  type AcpAuthStatus,
+  type AcpConfigureRequest,
+  type AcpDetection,
+  type AcpMainEvent,
+  type AcpPresetId,
+  type AcpRpcRequest,
+  type AcpRpcResponse
+} from '@shared/ipc'
+import { createId } from '@shared/id'
+import { AcpAgent, AcpAgentError } from './acpAgent'
+import { AcpBinaryMissingError, getAcpPreset, resolveAcpBinary, resolveAcpCwd } from './acpPresets'
+import {
+  acpHandle,
+  clearAcpAccount,
+  getAcpAccount,
+  listAcpAccounts,
+  saveAcpAccount,
+  saveAcpSession,
+  type StoredAcpAccount
+} from './acpStore'
+
+const DETECT_TIMEOUT_MS = 30_000
+
+let registered = false
+const agents = new Map<string, AcpAgent>()
+
+function broadcast(payload: AcpMainEvent): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) continue
+    win.webContents.send(ACP_CHANNELS.event, payload)
+  }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function agentFor(account: StoredAcpAccount): AcpAgent {
+  let agent = agents.get(account.accountId)
+  if (!agent) {
+    const preset = getAcpPreset(account.presetId)
+    agent = new AcpAgent(
+      {
+        accountId: account.accountId,
+        preset,
+        binaryPath: resolveAcpBinary(preset, account.binaryPath),
+        cwd: account.cwd,
+        access: account.access,
+        model: account.model,
+        mode: account.mode,
+        emit: broadcast,
+        onSession: (conversationId, sessionId) => saveAcpSession(account.accountId, conversationId, sessionId)
+      },
+      account.sessions
+    )
+    agents.set(account.accountId, agent)
+  }
+  return agent
+}
+
+function disposeAgent(accountId: string): void {
+  if (accountId === '*') {
+    for (const agent of agents.values()) agent.dispose()
+    agents.clear()
+    return
+  }
+  agents.get(accountId)?.dispose()
+  agents.delete(accountId)
+}
+
+function statusFor(accountId: string): AcpAuthStatus {
+  const account = getAcpAccount(accountId)
+  if (!account) return { accountId, signedIn: false }
+  const preset = getAcpPreset(account.presetId)
+  const base: AcpAuthStatus = {
+    accountId,
+    signedIn: true,
+    presetId: account.presetId,
+    binaryPath: account.binaryPath,
+    cwd: account.cwd,
+    handle: acpHandle(account),
+    displayName: account.displayName || preset.label,
+    access: account.access === 'agent-rules' || !preset.ask ? 'agent-rules' : 'ask',
+    model: account.model,
+    mode: account.mode
+  }
+  try {
+    resolveAcpBinary(preset, account.binaryPath)
+    return base
+  } catch (error) {
+    return { ...base, signedIn: false, error: errorText(error) }
+  }
+}
+
+/** Start a throwaway agent, check `initialize` + `session/new`, then stop it. */
+async function detect(presetId: AcpPresetId, cwdInput?: string, binaryInput?: string): Promise<AcpDetection> {
+  const preset = getAcpPreset(presetId)
+  let cwd = ''
+  let binaryPath: string | undefined
+  try {
+    cwd = resolveAcpCwd(cwdInput)
+    binaryPath = resolveAcpBinary(preset, binaryInput)
+  } catch (error) {
+    return { presetId, reachable: false, cwd: cwd || (cwdInput ?? ''), binaryPath, error: errorText(error) }
+  }
+  const agent = new AcpAgent({ accountId: createId('acpdetect'), preset, binaryPath, cwd, emit: () => undefined })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const info = await Promise.race([
+      agent.probe(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${preset.label} 在 ${DETECT_TIMEOUT_MS / 1000} 秒内没有响应`)), DETECT_TIMEOUT_MS)
+      })
+    ])
+    return {
+      presetId,
+      reachable: true,
+      binaryPath,
+      cwd,
+      agentName: info.agentName,
+      agentVersion: info.agentVersion,
+      supportsAsk: Boolean(preset.ask),
+      supportsImages: info.supportsImages,
+      supportsTextFiles: true,
+      models: info.models,
+      defaultModel: info.defaultModel,
+      // BotArk's own ask mode is an implementation detail; never offer it as a mode.
+      modes: info.modes.filter((m) => m.value !== preset.ask?.modeId),
+      defaultMode:
+        preset.defaultMode && info.modes.some((m) => m.value === preset.defaultMode) ? preset.defaultMode : info.defaultMode
+    }
+  } catch (error) {
+    const needsLogin = error instanceof AcpAgentError && error.code === 'needs-login'
+    return { presetId, reachable: false, binaryPath, cwd, needsLogin, supportsAsk: Boolean(preset.ask), error: errorText(error) }
+  } finally {
+    if (timer) clearTimeout(timer)
+    agent.dispose()
+  }
+}
+
+const MAX_ATTACHMENTS = 10
+const MAX_ATTACHMENT_BASE64 = 28 * 1024 * 1024
+
+/** Keep only well-formed attachments from the renderer; drop anything else. */
+function sanitizeAttachments(raw: unknown): AcpAttachmentInput[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined
+  const out: AcpAttachmentInput[] = []
+  for (const item of raw.slice(0, MAX_ATTACHMENTS)) {
+    if (!item || typeof item !== 'object') continue
+    const { name, mimeType, dataBase64 } = item as Record<string, unknown>
+    if (typeof dataBase64 !== 'string' || !dataBase64 || dataBase64.length > MAX_ATTACHMENT_BASE64) continue
+    out.push({
+      name: typeof name === 'string' && name.trim() ? name.trim().slice(0, 200) : 'attachment',
+      mimeType: typeof mimeType === 'string' && mimeType ? mimeType : 'application/octet-stream',
+      dataBase64: dataBase64.replace(/^data:[^,]*,/, '')
+    })
+  }
+  return out.length ? out : undefined
+}
+
+function optionalText(value: unknown, max = 200): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined
+}
+
+function rpcError(error: unknown): AcpRpcResponse {
+  if (error instanceof AcpBinaryMissingError) return { ok: false, status: 404, code: 'cli-missing', message: error.message }
+  if (error instanceof AcpAgentError) {
+    const status = error.code === 'needs-login' ? 401 : error.code === 'agent-exited' ? 503 : 502
+    return { ok: false, status, code: error.code, message: error.message }
+  }
+  return { ok: false, status: 500, message: errorText(error) }
+}
+
+async function runAcpRpc(req: AcpRpcRequest): Promise<AcpRpcResponse> {
+  if (typeof req.accountId !== 'string' || !req.accountId.trim()) {
+    return { ok: false, status: 400, message: 'accountId required' }
+  }
+  const account = getAcpAccount(req.accountId)
+  if (!account) return { ok: false, status: 401, code: 'not-configured', message: '该本机 Agent 尚未配置' }
+  try {
+    switch (req.op) {
+      case 'sendMessage': {
+        if (typeof req.text !== 'string' || (!req.text.trim() && !req.attachments?.length)) {
+          return { ok: false, status: 400, code: 'invalid-input', message: '消息内容不能为空' }
+        }
+        if (typeof req.conversationId !== 'string' || !req.conversationId) {
+          return { ok: false, status: 400, code: 'invalid-input', message: 'conversationId required' }
+        }
+        const requestId = typeof req.requestId === 'string' && req.requestId ? req.requestId : createId('acpreq')
+        const result = await agentFor(account).prompt({
+          conversationId: req.conversationId,
+          requestId,
+          text: req.text,
+          attachments: sanitizeAttachments(req.attachments),
+          onAccepted: () => broadcast({ type: 'accepted', accountId: req.accountId, requestId })
+        })
+        return { ok: true, data: result }
+      }
+      case 'stopRun':
+        return { ok: true, data: { stopped: (agents.get(req.accountId)?.cancel(req.requestId) ?? 0) > 0 } }
+      case 'listApprovals':
+        return { ok: true, data: agents.get(req.accountId)?.listPermissions() ?? [] }
+      case 'decideApproval': {
+        const agent = agents.get(req.accountId)
+        const done = agent?.decide(String(req.approvalId), req.optionId, req.decision) ?? false
+        if (!done) return { ok: false, status: 404, code: 'not-found', message: '该确认请求已失效' }
+        return { ok: true, data: { decided: true } }
+      }
+      default:
+        return { ok: false, status: 400, message: 'Unknown ACP RPC op' }
+    }
+  } catch (error) {
+    return rpcError(error)
+  }
+}
+
+export function stopAllAcpAgents(): void {
+  disposeAgent('*')
+}
+
+export function registerAcpIpc(
+  getWindow: () => BrowserWindow | null = () => BrowserWindow.getAllWindows()[0] ?? null
+): void {
+  if (registered) return
+  registered = true
+
+  const assertDesktopSender = (event: IpcMainInvokeEvent): void => {
+    const contents = getWindow()?.webContents
+    if (!contents || contents.isDestroyed() || event.sender !== contents || event.senderFrame !== contents.mainFrame) {
+      throw new Error('Desktop window required')
+    }
+  }
+
+  ipcMain.handle(ACP_CHANNELS.detect, async (event, request: unknown): Promise<AcpDetection> => {
+    assertDesktopSender(event)
+    const req = (typeof request === 'object' && request !== null ? request : {}) as Record<string, unknown>
+    const presetId = req['presetId'] as AcpPresetId
+    getAcpPreset(presetId)
+    return detect(
+      presetId,
+      typeof req['cwd'] === 'string' ? req['cwd'] : undefined,
+      typeof req['binaryPath'] === 'string' ? req['binaryPath'] : undefined
+    )
+  })
+
+  ipcMain.handle(ACP_CHANNELS.configure, async (event, request: unknown): Promise<AcpAuthStatus> => {
+    assertDesktopSender(event)
+    if (typeof request !== 'object' || request === null) throw new TypeError('Invalid ACP configure request')
+    const req = request as AcpConfigureRequest
+    const accountId = typeof req.accountId === 'string' ? req.accountId.trim() : ''
+    if (!accountId) throw new TypeError('accountId required')
+    const preset = getAcpPreset(req.presetId)
+    const binaryPath = typeof req.binaryPath === 'string' ? req.binaryPath.trim() || undefined : undefined
+    const cwd = resolveAcpCwd(typeof req.cwd === 'string' ? req.cwd : undefined)
+    resolveAcpBinary(preset, binaryPath)
+    disposeAgent(accountId)
+    saveAcpAccount({
+      accountId,
+      presetId: preset.id,
+      binaryPath,
+      cwd,
+      displayName: typeof req.displayName === 'string' ? req.displayName.trim() || undefined : undefined,
+      access: req.access === 'agent-rules' ? 'agent-rules' : 'ask',
+      model: optionalText(req.model),
+      mode: optionalText(req.mode),
+      updatedAtMs: Date.now()
+    })
+    const status = statusFor(accountId)
+    broadcast(
+      status.signedIn
+        ? { type: 'login', accountId, signedIn: true, handle: status.handle, displayName: status.displayName }
+        : { type: 'login', accountId, signedIn: false }
+    )
+    return status
+  })
+
+  ipcMain.handle(ACP_CHANNELS.authStatus, async (event, accountId: unknown): Promise<AcpAuthStatus> => {
+    assertDesktopSender(event)
+    return statusFor(typeof accountId === 'string' ? accountId : '')
+  })
+
+  ipcMain.handle(ACP_CHANNELS.listAccounts, async (event): Promise<AcpAuthStatus[]> => {
+    assertDesktopSender(event)
+    return listAcpAccounts().map((account) => statusFor(account.accountId))
+  })
+
+  ipcMain.handle(ACP_CHANNELS.clearAuth, async (event, accountId: unknown): Promise<AcpAuthStatus> => {
+    assertDesktopSender(event)
+    const id = typeof accountId === 'string' ? accountId : ''
+    disposeAgent(id)
+    clearAcpAccount(id)
+    if (id !== '*') broadcast({ type: 'login', accountId: id, signedIn: false })
+    return { accountId: id, signedIn: false }
+  })
+
+  ipcMain.handle(ACP_CHANNELS.rpc, async (event, request: unknown): Promise<AcpRpcResponse> => {
+    assertDesktopSender(event)
+    if (typeof request !== 'object' || request === null) {
+      return { ok: false, status: 400, message: 'Invalid ACP rpc request' }
+    }
+    return runAcpRpc(request as AcpRpcRequest)
+  })
+}

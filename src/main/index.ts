@@ -29,6 +29,7 @@ import { registerGeminiWebIpc } from './gemini-web/geminiWebIpc'
 import { cancelAllGeminiWebRuns } from './gemini-web/geminiWebClient'
 import { registerDsBotIpc } from './dsbot/dsBotIpc'
 import { registerOrcaIpc, cancelAllOrcaRuns } from './orca/orcaIpc'
+import { registerAcpIpc, stopAllAcpAgents } from './acp/acpIpc'
 import { cancelAllDsBotRuns } from './dsbot/dsBotClient'
 import { registerMobileSyncIpc, stopMobileSyncServer } from './mobileSync/mobileSyncIpc'
 import { applyAllStoredProxies } from './muse/accountProxy'
@@ -275,6 +276,7 @@ app.on('before-quit', (event) => {
   cancelAllGeminiWebRuns('*')
   cancelAllDsBotRuns('*')
   cancelAllOrcaRuns('*')
+  stopAllAcpAgents()
   stopCueAccountWatch('*')
   disposeAllMuseManagers()
   const cleanup = Promise.allSettled([
@@ -313,6 +315,7 @@ app.whenReady().then(async () => {
   registerGeminiWebIpc()
   registerDsBotIpc()
   registerOrcaIpc(() => mainWindow)
+  registerAcpIpc(() => mainWindow)
   registerMobileSyncIpc()
   registerVaultIpc()
   registerWorkspaceIpc(() => mainWindow)

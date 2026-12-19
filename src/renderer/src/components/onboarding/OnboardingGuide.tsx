@@ -16,7 +16,7 @@ import {
 import { getPlatformInspector } from '@/components/info/platformInspector'
 import { ArkDrawerToggleSvg, ArkPromptSparkSvg, ArkRelayOrbSvg } from '@/components/ui/ArkGlyphs'
 import { Button } from '@/components/ui/Button'
-import { GrokBotMark, type BotColorId, type BotShape } from '@/components/ui/GrokBotMark'
+import { NotionAvatar, type BotColorId } from '@/components/ui/NotionAvatar'
 import { IconButton } from '@/components/ui/IconButton'
 import { PlatformGlyph } from '@/components/ui/PlatformGlyph'
 import { runtimePlatform } from '@/lib/bridge'
@@ -51,12 +51,14 @@ interface PlatformGuideItem {
     | 'antigravity-accounts'
     | 'cue-accounts'
     | 'ds-bot-accounts'
+    | 'kiro-accounts'
+    | 'claude-code-accounts'
   accountRule: string
   importMethods: string
   workbenchCards: Array<{ title: string; summary: string }>
-  shape: BotShape
+  /** Face variant for the guide's avatar. */
+  shape: string
   color: BotColorId
-  grokState: string
 }
 
 const PLATFORM_GUIDE_ITEMS: PlatformGuideItem[] = [
@@ -74,7 +76,6 @@ const PLATFORM_GUIDE_ITEMS: PlatformGuideItem[] = [
     ],
     shape: 'blob',
     color: 'blue',
-    grokState: 'happy'
   },
   {
     id: 'meta-muse',
@@ -90,7 +91,6 @@ const PLATFORM_GUIDE_ITEMS: PlatformGuideItem[] = [
     ],
     shape: 'sparkle',
     color: 'violet',
-    grokState: 'working'
   },
   {
     id: 'hark',
@@ -106,7 +106,6 @@ const PLATFORM_GUIDE_ITEMS: PlatformGuideItem[] = [
     ],
     shape: 'crystal',
     color: 'cyan',
-    grokState: 'thinking'
   },
   {
     id: 'dot',
@@ -121,7 +120,6 @@ const PLATFORM_GUIDE_ITEMS: PlatformGuideItem[] = [
     ],
     shape: 'star',
     color: 'orange',
-    grokState: 'streaming'
   },
   {
     id: 'gemini',
@@ -135,7 +133,6 @@ const PLATFORM_GUIDE_ITEMS: PlatformGuideItem[] = [
     ],
     shape: 'sparkle',
     color: 'blue',
-    grokState: 'thinking'
   },
   {
     id: 'gemini-web',
@@ -149,7 +146,6 @@ const PLATFORM_GUIDE_ITEMS: PlatformGuideItem[] = [
     ],
     shape: 'sparkle',
     color: 'cyan',
-    grokState: 'streaming'
   },
   {
     id: 'hermes',
@@ -164,7 +160,6 @@ const PLATFORM_GUIDE_ITEMS: PlatformGuideItem[] = [
     ],
     shape: 'clover',
     color: 'green',
-    grokState: 'working'
   },
   {
     id: 'antigravity',
@@ -179,7 +174,6 @@ const PLATFORM_GUIDE_ITEMS: PlatformGuideItem[] = [
     ],
     shape: 'crystal',
     color: 'blue',
-    grokState: 'streaming'
   },
   {
     id: 'cue',
@@ -194,7 +188,6 @@ const PLATFORM_GUIDE_ITEMS: PlatformGuideItem[] = [
     ],
     shape: 'sparkle',
     color: 'violet',
-    grokState: 'working'
   },
   {
     id: 'ds-bot',
@@ -209,7 +202,34 @@ const PLATFORM_GUIDE_ITEMS: PlatformGuideItem[] = [
     ],
     shape: 'blob',
     color: 'blue',
-    grokState: 'happy'
+  },
+  {
+    id: 'kiro',
+    title: 'Kiro CLI',
+    settingsTab: 'kiro-accounts',
+    accountRule: "Each account is the Kiro CLI on this computer in one working directory; it keeps its own login.",
+    importMethods: "Sign in once with kiro-cli login in a terminal, then pick a working directory here.",
+    workbenchCards: [
+      { title: "Streaming chat and tool calls", summary: "Watch replies stream in, with each tool call shown as it runs." },
+      { title: "Confirm every action", summary: "File edits and commands ask in the chat first, unless you choose the CLI’s own rules." },
+      { title: "Models and modes", summary: "Choose the model and agent mode per account; images and text files can be attached." }
+    ],
+    shape: 'crystal',
+    color: 'violet',
+  },
+  {
+    id: 'claude-code',
+    title: 'Claude Code',
+    settingsTab: 'claude-code-accounts',
+    accountRule: "Each account is Claude Code on this computer in one working directory; it keeps its own login.",
+    importMethods: "Install the claude-agent-acp adapter and sign in with /login in claude, then pick a working directory here.",
+    workbenchCards: [
+      { title: "Streaming chat and tool calls", summary: "Watch replies stream in, with each tool call shown as it runs." },
+      { title: "Claude’s own permission modes", summary: "Starts in Claude’s Default mode, which asks before edits and commands; switch modes per account." },
+      { title: "Models and modes", summary: "Choose the model and agent mode per account; images and text files can be attached." }
+    ],
+    shape: 'star',
+    color: 'violet',
   }
 ]
 
@@ -227,7 +247,6 @@ function FullScreenGuideBody({
 
   const [step, setStep] = useState<StepId>('workspace')
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformId>('grok')
-  const [pokeSignal, setPokeSignal] = useState(0)
 
   const stepIndex = STEPS.findIndex((s) => s.id === step)
   const activeSpec =
@@ -248,11 +267,9 @@ function FullScreenGuideBody({
       if (e.key === 'ArrowRight' && stepIndex < STEPS.length - 1) {
         e.preventDefault()
         setStep(STEPS[stepIndex + 1]!.id)
-        setPokeSignal((n) => n + 1)
       } else if (e.key === 'ArrowLeft' && stepIndex > 0) {
         e.preventDefault()
         setStep(STEPS[stepIndex - 1]!.id)
-        setPokeSignal((n) => n + 1)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -279,6 +296,8 @@ function FullScreenGuideBody({
       | 'antigravity-accounts'
       | 'cue-accounts'
       | 'ds-bot-accounts'
+      | 'kiro-accounts'
+      | 'claude-code-accounts'
   ) => {
     markOnboardingSeen()
     setOnboardingOpen(false)
@@ -296,21 +315,9 @@ function FullScreenGuideBody({
         )}
       >
         <div className="no-drag flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setPokeSignal((n) => n + 1)}
-            className="press grid size-8 place-items-center rounded-xl bg-surface ring-1 ring-line"
-          >
-            <GrokBotMark
-              seed={`guide-${step}-${selectedPlatform}`}
-              shape={activeSpec.shape}
-              color={activeSpec.color}
-              grokState={activeSpec.grokState}
-              followPointer
-              pokeSignal={pokeSignal}
-              sizePx={24}
-            />
-          </button>
+          <span className="grid size-8 place-items-center rounded-xl bg-surface ring-1 ring-line">
+            <NotionAvatar seed={`guide-${activeSpec.id}`} variant={activeSpec.shape} color={activeSpec.color} sizePx={24} />
+          </span>
           <span className="text-[14px] font-semibold tracking-tight text-ink">{tr("BotArk guide")}</span>
         </div>
 
@@ -324,7 +331,6 @@ function FullScreenGuideBody({
                 type="button"
                 onClick={() => {
                   setStep(item.id)
-                  setPokeSignal((n) => n + 1)
                 }}
                 className={cn(
                   'flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-all',
@@ -346,7 +352,7 @@ function FullScreenGuideBody({
               <X />
             </IconButton>
           ) : (
-            <Button size="sm" variant="primary" onClick={() => dismissAndAddBot('grok')}>
+            <Button size="sm" variant="primary" onClick={() => dismissAndAddBot()}>
               <Plus className="size-3.5" /> {tr("Add account")}
             </Button>
           )}
@@ -411,11 +417,11 @@ function FullScreenGuideBody({
                         </span>
                       </div>
                       {[
-                        { name: 'Researcher', tag: 'Grok', active: true, shape: 'blob' as BotShape, color: 'blue' as BotColorId },
-                        { name: 'Code Helper', tag: 'Grok', active: false, shape: 'sparkle' as BotShape, color: 'violet' as BotColorId },
-                        { name: 'Daily Brief', tag: 'Grok', active: false, shape: 'gem' as BotShape, color: 'green' as BotColorId },
-                        { name: 'Meta Muse', tag: 'Muse', active: false, shape: 'crystal' as BotShape, color: 'magenta' as BotColorId },
-                        { name: 'Orbit Dot', tag: 'Dot', active: false, shape: 'star' as BotShape, color: 'orange' as BotColorId }
+                        { name: 'Researcher', tag: 'Grok', active: true, shape: 'blob', color: 'blue' as BotColorId },
+                        { name: 'Code Helper', tag: 'Grok', active: false, shape: 'sparkle', color: 'violet' as BotColorId },
+                        { name: 'Daily Brief', tag: 'Grok', active: false, shape: 'gem', color: 'green' as BotColorId },
+                        { name: 'Meta Muse', tag: 'Muse', active: false, shape: 'crystal', color: 'magenta' as BotColorId },
+                        { name: 'Orbit Dot', tag: 'Dot', active: false, shape: 'star', color: 'orange' as BotColorId }
                       ].map((row) => (
                         <div
                           key={row.name}
@@ -424,7 +430,7 @@ function FullScreenGuideBody({
                             row.active ? 'bg-active font-medium text-ink' : 'text-ink-secondary'
                           )}
                         >
-                          <GrokBotMark seed={row.name} shape={row.shape} color={row.color} sizePx={18} />
+                          <NotionAvatar seed={row.name} variant={row.shape} color={row.color} sizePx={18} />
                           <span className="min-w-0 flex-1 truncate">{row.name}</span>
                         </div>
                       ))}
@@ -449,14 +455,7 @@ function FullScreenGuideBody({
                       <ArkDrawerToggleSvg active className="size-4 text-accent-600" />
                     </div>
                     <div className="flex flex-col items-center gap-2.5 py-4 text-center">
-                      <GrokBotMark
-                        seed="center-hero"
-                        shape="blob"
-                        color="blue"
-                        grokState="happy"
-                        followPointer
-                        sizePx={56}
-                      />
+                      <NotionAvatar seed="center-hero" variant="blob" color="blue" sizePx={56} />
                       <span className="text-[13px] font-medium text-ink">{tr("Center · Live chat")}</span>
                     </div>
                     <div className="flex h-9 items-center rounded-xl border border-line bg-surface px-3 text-[12px] text-ink-muted">
@@ -608,7 +607,6 @@ function FullScreenGuideBody({
                         type="button"
                         onClick={() => {
                           setSelectedPlatform(item.id)
-                          setPokeSignal((n) => n + 1)
                         }}
                         className={cn(
                           'flex items-center gap-2 rounded-xl border px-3.5 py-2 text-[13.5px] font-medium transition-all',
@@ -629,15 +627,7 @@ function FullScreenGuideBody({
               <div className="overflow-hidden rounded-3xl border border-line bg-surface p-6 shadow-float">
                 <div className="flex items-center justify-between pb-4">
                   <div className="flex items-center gap-3">
-                    <GrokBotMark
-                      seed={`workbench-${activeSpec.id}`}
-                      shape={activeSpec.shape}
-                      color={activeSpec.color}
-                      grokState={activeSpec.grokState}
-                      followPointer
-                      pokeSignal={pokeSignal}
-                      sizePx={42}
-                    />
+                    <NotionAvatar seed={`guide-${activeSpec.id}`} variant={activeSpec.shape} color={activeSpec.color} sizePx={42} />
                     <div>
                       <h3 className="text-[16px] font-semibold text-ink">{activeSpec.title}</h3>
                       <p className="text-[12.5px] text-ink-secondary">{tr("Online · Workbench")}</p>
@@ -700,7 +690,6 @@ function FullScreenGuideBody({
               variant="ghost"
               onClick={() => {
                 setStep(STEPS[stepIndex - 1]!.id)
-                setPokeSignal((n) => n + 1)
               }}
             >
               <ArrowLeft className="size-4" /> {tr("Previous step")}
@@ -719,7 +708,6 @@ function FullScreenGuideBody({
               variant="primary"
               onClick={() => {
                 setStep(STEPS[stepIndex + 1]!.id)
-                setPokeSignal((n) => n + 1)
               }}
             >
               {tr("Next: {step}", { step: tr(STEPS[stepIndex + 1]!.title) })}
@@ -730,14 +718,14 @@ function FullScreenGuideBody({
               <Button
                 size="lg"
                 variant="secondary"
-                onClick={() => dismissAndOpenSettings('grok-accounts')}
+                onClick={() => dismissAndOpenSettings('overview')}
               >
                 <Settings className="size-4" /> {tr("Open account management")}
               </Button>
               <Button
                 size="lg"
                 variant="primary"
-                onClick={() => (onClose ? onClose() : dismissAndAddBot('grok'))}
+                onClick={() => (onClose ? onClose() : dismissAndAddBot())}
               >
                 {onClose ? tr("Get started") : tr("Add your first account")}
               </Button>

@@ -1501,6 +1501,161 @@ export type OrcaRpcResponse =
   | { ok: true; data: unknown }
   | { ok: false; status: number; code?: string; message: string; body?: string }
 
+export const ACP_CHANNELS = {
+  configure: 'bothub:acp:configure',
+  detect: 'bothub:acp:detect',
+  authStatus: 'bothub:acp:auth-status',
+  listAccounts: 'bothub:acp:list-accounts',
+  clearAuth: 'bothub:acp:clear-auth',
+  rpc: 'bothub:acp:rpc',
+  event: 'bothub:acp:event'
+} as const
+
+/**
+ * Local coding agents that speak the Agent Client Protocol (ACP, JSON-RPC
+ * over stdio). One preset per CLI; the transport and session handling are
+ * shared. Add a preset id here and in `src/main/acp/acpPresets.ts`.
+ */
+export type AcpPresetId = 'kiro' | 'claude-code'
+
+/**
+ * `ask`: every tool call asks in BotArk first (needs preset support, e.g.
+ * Kiro's custom-agent rules). `agent-rules`: the CLI's own permission rules
+ * decide; whatever they still ask about shows up as a card.
+ */
+export type AcpAccessMode = 'ask' | 'agent-rules'
+
+/** One choice of an ACP session config option (`session/new` -> `configOptions`). */
+export interface AcpConfigChoice {
+  value: string
+  name: string
+  description?: string
+}
+
+/**
+ * One BotArk account = one ACP agent process (a CLI on this computer) bound
+ * to a working directory. No credentials are stored: the CLI uses its own
+ * login (e.g. `kiro-cli login`).
+ */
+export interface AcpConfigureRequest {
+  accountId: string
+  presetId: AcpPresetId
+  /** Absolute working directory the agent runs in. Empty = home directory. */
+  cwd?: string
+  /** Path to the CLI binary; empty = auto-detect. */
+  binaryPath?: string
+  displayName?: string
+  /** Default `ask` when the preset supports it. */
+  access?: AcpAccessMode
+  /** Model config value for new sessions; empty = the agent's default. */
+  model?: string
+  /** Mode config value for new sessions (ignored in `ask`); empty = default. */
+  mode?: string
+}
+
+export interface AcpDetection {
+  presetId: AcpPresetId
+  /** The CLI was found and answered `initialize` + `session/new`. */
+  reachable: boolean
+  binaryPath?: string
+  cwd: string
+  agentName?: string
+  agentVersion?: string
+  /** True when `session/new` failed because the CLI is not signed in. */
+  needsLogin?: boolean
+  /** The preset can force "ask for every tool call". */
+  supportsAsk?: boolean
+  supportsImages?: boolean
+  supportsTextFiles?: boolean
+  models?: AcpConfigChoice[]
+  defaultModel?: string
+  modes?: AcpConfigChoice[]
+  defaultMode?: string
+  error?: string
+}
+
+export interface AcpAuthStatus {
+  accountId: string
+  signedIn: boolean
+  presetId?: AcpPresetId
+  binaryPath?: string
+  cwd?: string
+  handle?: string
+  displayName?: string
+  access?: AcpAccessMode
+  model?: string
+  mode?: string
+  error?: string
+}
+
+/** File handed to the agent with a prompt (images as image blocks, text files as embedded resources). */
+export interface AcpAttachmentInput {
+  name: string
+  mimeType: string
+  dataBase64: string
+}
+
+/** Tool call as shown in a reply (mirrors the chat tool-call chip). */
+export interface AcpToolCallInfo {
+  id: string
+  name: string
+  status: 'running' | 'completed' | 'errored'
+  summary?: string
+}
+
+/** A pending `session/request_permission` from the agent. */
+export interface AcpPermissionInfo {
+  id: string
+  sessionId: string
+  title: string
+  detail?: string
+  options: Array<{ optionId: string; name: string; kind: string }>
+}
+
+export type AcpMainEvent =
+  | { type: 'accepted'; accountId: string; requestId: string }
+  | { type: 'login'; accountId: string; signedIn: true; handle?: string; displayName?: string }
+  | { type: 'login'; accountId: string; signedIn: false }
+  | {
+      type: 'stream'
+      accountId: string
+      requestId?: string
+      conversationId?: string
+      sessionId?: string
+      messageId: string
+      /** Full reply text so far (a snapshot, not a chunk). */
+      text: string
+      tools?: AcpToolCallInfo[]
+      done: boolean
+    }
+  | {
+      type: 'activity'
+      accountId: string
+      requestId?: string
+      activityCode: string
+      activityText?: string
+      busy: boolean
+    }
+  | { type: 'approvals'; accountId: string; pending: AcpPermissionInfo[] }
+
+export type AcpRpcRequest =
+  | {
+      accountId: string
+      op: 'sendMessage'
+      /** BotArk conversation (bot) id; each gets its own ACP session. */
+      conversationId: string
+      requestId?: string
+      text: string
+      attachments?: AcpAttachmentInput[]
+    }
+  | { accountId: string; op: 'stopRun'; requestId?: string }
+  | { accountId: string; op: 'listApprovals' }
+  | { accountId: string; op: 'decideApproval'; approvalId: string; optionId?: string; decision?: string }
+
+export type AcpRpcResponse =
+  | { ok: true; data: unknown }
+  | { ok: false; status: number; code?: string; message: string }
+
 export const VAULT_CHANNELS = {
   status: 'bothub:vault:status',
   getSecret: 'bothub:vault:get-secret',
@@ -1522,7 +1677,7 @@ export interface SecurityStoreAudit {
 
 export interface SecurityAccountAudit {
   accountId: string
-  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca'
+  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code'
   partition: string
   transportProtocol: string
   credentialIsolation: string
@@ -1549,7 +1704,7 @@ export interface SecurityVaultStatus {
 
 export interface VaultStatusRequest {
   accountId?: string
-  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca'
+  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code'
 }
 
 export const CUE_CHANNELS = {

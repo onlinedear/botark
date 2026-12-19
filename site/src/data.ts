@@ -1,4 +1,4 @@
-import type { BotColorId, BotShape } from '@/components/ui/GrokBotMark'
+import type { BotColorId } from '@/components/ui/NotionAvatar'
 import grokIcon from '@/assets/platforms/grok.png'
 import museIcon from '@/assets/platforms/muse.svg'
 import dotIcon from '@/assets/platforms/dot.svg'
@@ -36,7 +36,7 @@ export interface DemoBot {
   group: { zh: string; en: string }
   name: { zh: string; en: string }
   accountHandle: string
-  shape: BotShape
+  shape: string
   color: BotColorId
   badge?: { zh: string; en: string }
   messages: Array<{
@@ -467,7 +467,7 @@ export const DEMO_BOTS: DemoBot[] = [
 export const MASCOT_LAB_PRESETS: Array<{
   id: string
   name: string
-  shape: BotShape
+  shape: string
   color: BotColorId
   role: { zh: string; en: string }
 }> = [

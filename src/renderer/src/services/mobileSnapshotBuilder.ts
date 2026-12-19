@@ -31,8 +31,9 @@ const MAX_MOBILE_VIDEO_BYTES = 8 * 1024 * 1024
  * desktop server strips it back out for clients that have not advertised the
  * `orca-platform-v1` capability (see `stripOrcaFromMobileSnapshot`).
  */
-export function isDesktopOnlyMobilePlatform(platformId: PlatformId): platformId is 'gemini' | 'gemini-web' {
-  return platformId === 'gemini' || platformId === 'gemini-web'
+export function isDesktopOnlyMobilePlatform(platformId: PlatformId): platformId is 'gemini' | 'gemini-web' | 'kiro' | 'claude-code' {
+  // Local ACP agents run as child processes of this desktop app; the phone apps cannot drive them yet.
+  return platformId === 'gemini' || platformId === 'gemini-web' || platformId === 'kiro' || platformId === 'claude-code'
 }
 
 const resolvedMediaCache = new Map<string, MuseMediaPartView>()

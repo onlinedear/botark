@@ -7,7 +7,7 @@ import {
   ArkMobileLinkSvg,
   ArkPromptSparkSvg
 } from '@/components/ui/ArkGlyphs'
-import { GrokBotMark } from '@/components/ui/GrokBotMark'
+import brandIcon from '@/assets/brand/botark-icon.png'
 import { IconButton } from '@/components/ui/IconButton'
 import { t, useT } from '@/lib/i18n'
 import { runtimePlatform } from '@/lib/bridge'
@@ -16,6 +16,7 @@ import { shortcutLabel } from '@/lib/shortcuts'
 import { useBotStore } from '@/store/botStore'
 import { WorkspaceNavButton } from '@/components/sidebar/WorkspaceNavButton'
 import { BotList } from './BotList'
+import { isAcpPlatform, acpAccountsTab } from '@adapters/platforms'
 
 interface SidebarProps {
   onAddBot: () => void
@@ -24,7 +25,7 @@ interface SidebarProps {
 function BrandMark() {
   return (
     <span className="grid size-6 place-items-center" aria-hidden>
-      <GrokBotMark seed="bothub-brand" shape="blob" color="black" sizePx={22} followPointer />
+      <img src={brandIcon} alt="" draggable={false} className="size-[22px] select-none" />
     </span>
   )
 }
@@ -62,7 +63,9 @@ export function Sidebar({ onAddBot }: SidebarProps) {
                   ? 'ds-bot-accounts'
                   : selectedPlatformId === 'orca'
                     ? 'orca-accounts'
-                    : 'muse-accounts'
+                    : isAcpPlatform(selectedPlatformId)
+                      ? acpAccountsTab(selectedPlatformId)
+                      : 'muse-accounts'
 
   // Typing while the sidebar has focus starts a search.
   const typeToSearch = (event: KeyboardEvent<HTMLDivElement>) => {

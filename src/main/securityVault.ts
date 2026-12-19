@@ -53,7 +53,7 @@ const AUDITED_STORES: ReadonlyArray<{ id: string; label: string; fileName: strin
 ]
 
 const PLATFORM_SECURITY_SPECS: Record<
-  'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca',
+  'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code',
   { transportProtocol: string; credentialIsolation: string }
 > = {
   'meta-muse': {
@@ -99,6 +99,14 @@ const PLATFORM_SECURITY_SPECS: Record<
   orca: {
     transportProtocol: '本机 orca CLI（JSON）连接 Orca 运行时 / 配对主机',
     credentialIsolation: 'BotArk 不保存任何凭据；认证由用户本机 Orca 登录态与 CLI 托管'
+  },
+  kiro: {
+    transportProtocol: '本机 kiro-cli acp 子进程，ACP（JSON-RPC over stdio）',
+    credentialIsolation: 'BotArk 不保存任何凭据；认证由 kiro-cli login 的登录态托管'
+  },
+  'claude-code': {
+    transportProtocol: '本机 claude-agent-acp 子进程（Claude Agent SDK），ACP（JSON-RPC over stdio）',
+    credentialIsolation: 'BotArk 不保存任何凭据；认证由 Claude Code 自己的登录态托管'
   }
 }
 

@@ -21,6 +21,7 @@ import { cn } from '@/lib/cn'
 import { useBotStore } from '@/store/botStore'
 import type { Bot, BotAccount } from '@/types'
 import { useT } from '@/lib/i18n'
+import { acpAccountsTab } from '@adapters/platforms'
 
 interface AccountListProps {
   bot: Bot
@@ -38,7 +39,9 @@ const LOGIN_CTA_LABEL: Record<PlatformId, string> = {
   antigravity: 'Sign in with Antigravity',
   cue: 'Sign in with Cue',
   'ds-bot': 'Configure DS Bot connection',
-  orca: 'Configure Orca connection'
+  orca: 'Configure Orca connection',
+  kiro: 'Configure Kiro CLI connection',
+  'claude-code': 'Configure Claude Code connection'
 }
 
 /**
@@ -90,6 +93,10 @@ export function AccountList({ bot, accounts }: AccountListProps) {
         return
       case 'orca':
         useBotStore.getState().setSettingsOpen(true, 'orca-accounts')
+        return
+      case 'kiro':
+      case 'claude-code':
+        useBotStore.getState().setSettingsOpen(true, acpAccountsTab(account.platformId))
         return
     }
   }

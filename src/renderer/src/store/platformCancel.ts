@@ -1,4 +1,5 @@
 import type { Bot } from '@/types'
+import { isAcpPlatform } from '@adapters/platforms'
 
 export async function cancelPlatformTurn(bot: Bot): Promise<void> {
   const bridge = typeof window === 'undefined' ? undefined : window.electron
@@ -38,6 +39,9 @@ export async function cancelPlatformTurn(bot: Bot): Promise<void> {
         })
         .catch(() => undefined)
     ])
+  } else if (isAcpPlatform(bot.platformId) && bridge?.acp?.rpc) {
+    // ACP `session/cancel`: the agent stops and the turn ends with the text it had so far.
+    await bridge.acp.rpc({ accountId: bot.activeAccountId, op: 'stopRun' }).catch(() => undefined)
   } else if (bot.platformId === 'dot' && bridge?.dot?.rpc) {
     await bridge.dot
       .rpc({

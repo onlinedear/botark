@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { Check, Copy, Eye, Power, RefreshCw, RotateCw } from 'lucide-react'
 import {
   DISPATCH_DOT_INSTRUCTION,
@@ -24,7 +25,8 @@ function targetKey(target: DispatchAgentTarget): string {
 export function DispatchMcpSettingsPanel() {
   useDesktopLocale()
   const tr = useT()
-  const grokBots = useBotStore((s) => s.bots.filter((b) => b.platformId === 'grok'))
+  // useShallow: a fresh filtered array on every store read would re-render forever (zustand 5).
+  const grokBots = useBotStore(useShallow((s) => s.bots.filter((b) => b.platformId === 'grok')))
   const accounts = useBotStore((s) => s.accounts)
   const [state, setState] = useState<DispatchMcpStateView | null>(null)
   const [catalog, setCatalog] = useState<DispatchGrokAgentOption[]>([])

@@ -9,6 +9,10 @@ import antigravityIcon from "@/assets/platforms/antigravity.png"
 import cueIcon from "@/assets/platforms/cue.svg"
 import dsBotIcon from "@/assets/platforms/ds-bot.svg"
 import orcaIcon from "@/assets/platforms/orca.svg"
+// LobeHub's MIT icon set (github.com/lobehub/lobe-icons). New platforms take their
+// mark from here: `@lobehub/icons-static-svg/icons/<name>-color.svg` (or `<name>.svg`).
+import kiroIcon from "@lobehub/icons-static-svg/icons/kiro-color.svg"
+import claudeCodeIcon from "@lobehub/icons-static-svg/icons/claudecode-color.svg"
 
 /**
  * Official brand marks, keyed by platform. Muse uses the white app icon from
@@ -29,9 +33,26 @@ const ICONS: Partial<Record<PlatformId, string>> = {
   antigravity: antigravityIcon,
   cue: cueIcon,
   "ds-bot": dsBotIcon,
-  orca: orcaIcon
+  orca: orcaIcon,
+  kiro: kiroIcon,
+  "claude-code": claudeCodeIcon
 }
+
+/**
+ * Marks drawn on a transparent background (most LobeHub icons), as opposed to
+ * app icons that fill their own tile. Large tiles inset them on a neutral surface.
+ */
+const BARE_MARKS: ReadonlySet<PlatformId> = new Set<PlatformId>(["claude-code"])
 
 export function platformIcon(id: PlatformId | undefined): string | undefined {
   return id ? ICONS[id] : undefined
+}
+
+export function isBareMark(id: PlatformId | undefined): boolean {
+  return Boolean(id && BARE_MARKS.has(id))
+}
+
+/** `object-fit` for an icon `<img>`: app icons fill the tile, bare marks are shown whole. */
+export function platformIconFit(id: PlatformId | undefined): string {
+  return isBareMark(id) ? "bg-surface object-contain" : "object-cover"
 }

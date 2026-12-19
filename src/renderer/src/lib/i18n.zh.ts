@@ -578,6 +578,9 @@ export const ZH: Record<string, string> = {
   'Bot appearance': 'Bot 形象造型',
   'Photo': '上传图片',
   'Use animated Bot': '使用灵动 Bot 造型',
+  'Use generated avatar': '改用生成的头像',
+  'More faces': '换一批',
+  'Bot faces': '头像样式',
   'Collapse sidebar': '折叠侧栏',
   'Expand sidebar': '展开侧栏',
   Sharing: '协作',
@@ -850,5 +853,17 @@ export const ZH: Record<string, string> = {
   "In ChatGPT / Dot, open Settings → Connectors → Advanced / Developer mode, choose Add MCP server (custom connector), and paste the HTTPS MCP URL above.": "在 ChatGPT / Dot 中打开 设置 → 连接器（Connectors）→ 高级 / 开发者模式，选择添加 MCP 服务器（自定义连接器），粘贴上方的 HTTPS MCP 地址。",
   "Set authentication to Bearer token (Authorization header) and paste the access token above.": "认证方式选择 Bearer Token（Authorization 请求头），粘贴上方的访问令牌。",
   "Start a private Dot chat and ask naturally, for example: \"Use my BotArk research agent to summarize today’s AI news.\" Dot will call list_agents, delegate_task, and get_task_result for you.": "在 Dot 私聊中直接用自然语言提问，例如：「让我的 BotArk 研究智能体总结一下今天的 AI 新闻。」Dot 会自动调用 list_agents、delegate_task 和 get_task_result 并把结果带回对话。",
-  "Suggested Dot instruction": "推荐的 Dot 指令"
+  "Suggested Dot instruction": "推荐的 Dot 指令",
+  "Each account is the Kiro CLI on this computer in one working directory; it keeps its own login.": "每个账号是本机 Kiro CLI 加一个工作目录，沿用 CLI 自己的登录",
+  "Sign in once with kiro-cli login in a terminal, then pick a working directory here.": "先在终端运行一次 kiro-cli login，再在这里选工作目录",
+  "Streaming chat and tool calls": "流式对话与工具调用",
+  "Watch replies stream in, with each tool call shown as it runs.": "回复实时流出，每个工具调用都显示执行状态",
+  "Confirm every action": "每个操作先确认",
+  "File edits and commands ask in the chat first, unless you choose the CLI’s own rules.": "改文件、跑命令前先在对话里弹卡片确认，也可改为按 CLI 自己的规则",
+  "Models and modes": "模型与模式",
+  "Choose the model and agent mode per account; images and text files can be attached.": "每个账号可选模型和智能体模式，支持发送图片和文本文件",
+  "Each account is Claude Code on this computer in one working directory; it keeps its own login.": "每个账号是本机 Claude Code 加一个工作目录，沿用 Claude 自己的登录",
+  "Install the claude-agent-acp adapter and sign in with /login in claude, then pick a working directory here.": "先装好 claude-agent-acp 适配器，并在 claude 里用 /login 登录，再在这里选工作目录",
+  "Claude’s own permission modes": "沿用 Claude 的权限模式",
+  "Starts in Claude’s Default mode, which asks before edits and commands; switch modes per account.": "默认用 Claude 的 Default 模式，改文件、跑命令前会先确认；每个账号可换模式"
 }

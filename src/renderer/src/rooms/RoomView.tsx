@@ -37,7 +37,7 @@ import { BotAvatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
 import { NumberStepper } from '@/components/ui/Controls'
 import { TextInput } from '@/components/ui/Field'
-import { GrokBotMark } from '@/components/ui/GrokBotMark'
+import { NotionAvatar } from '@/components/ui/NotionAvatar'
 import { IconButton } from '@/components/ui/IconButton'
 import { Menu, MenuContent, MenuItem, MenuTrigger, MENU_SURFACE } from '@/components/ui/Menu'
 import { PlatformGlyph } from '@/components/ui/PlatformGlyph'
@@ -179,13 +179,7 @@ function CreateRoom() {
                     key={b.id}
                     className="inline-flex animate-mark-pop rounded-2xl bg-surface p-1.5 shadow-float ring-1 ring-line"
                   >
-                    <GrokBotMark
-                      seed={b.id}
-                      shape={b.avatarShape}
-                      color={b.avatarColor}
-                      followPointer
-                      sizePx={38}
-                    />
+                    <NotionAvatar seed={b.id} variant={b.avatarShape} color={b.avatarColor} sizePx={38} />
                   </span>
                 ))
               ) : (

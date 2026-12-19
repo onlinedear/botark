@@ -86,6 +86,13 @@ import type {
   OrcaMainEvent,
   OrcaRpcRequest,
   OrcaRpcResponse,
+  AcpAuthStatus,
+  AcpConfigureRequest,
+  AcpDetection,
+  AcpMainEvent,
+  AcpPresetId,
+  AcpRpcRequest,
+  AcpRpcResponse,
   SecurityVaultStatus,
   VaultStatusRequest
 } from './ipc'
@@ -310,6 +317,17 @@ export interface OrcaBridge {
   onEvent(listener: (event: OrcaMainEvent) => void): () => void
 }
 
+/** Local ACP agents (Kiro CLI, …) run as child processes of the main process. */
+export interface AcpBridge {
+  configure(request: AcpConfigureRequest): Promise<AcpAuthStatus>
+  detect(request: { presetId: AcpPresetId; cwd?: string; binaryPath?: string }): Promise<AcpDetection>
+  authStatus(accountId: string): Promise<AcpAuthStatus>
+  listAccounts(): Promise<AcpAuthStatus[]>
+  clearAuth(accountId: string): Promise<AcpAuthStatus>
+  rpc(request: AcpRpcRequest): Promise<AcpRpcResponse>
+  onEvent(listener: (event: AcpMainEvent) => void): () => void
+}
+
 export interface MobileSyncBridge {
   getState(): Promise<MobileSyncStateView>
   start(): Promise<MobileSyncStateView>
@@ -363,6 +381,7 @@ export interface BotHubBridge {
   readonly cue?: CueBridge
   readonly dsBot?: DsBotBridge
   readonly orca?: OrcaBridge
+  readonly acp?: AcpBridge
   readonly mobileSync?: MobileSyncBridge
   readonly slack?: SlackBridge
   readonly workspace?: WorkspaceBridge

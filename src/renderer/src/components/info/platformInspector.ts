@@ -144,6 +144,22 @@ export const PLATFORM_INSPECTORS: Record<PlatformId, PlatformInspectorSpec> = {
     supportsWebSession: false,
     supportsQuickNewConversation: false,
     tabs: [{ id: 'overview', label: 'Overview' }]
+  },
+  kiro: {
+    platformId: 'kiro',
+    displayName: 'Kiro CLI',
+    protocolLabel: 'Agent Client Protocol · local CLI',
+    supportsWebSession: false,
+    supportsQuickNewConversation: false,
+    tabs: [{ id: 'overview', label: 'Overview' }]
+  },
+  'claude-code': {
+    platformId: 'claude-code',
+    displayName: 'Claude Code',
+    protocolLabel: 'Agent Client Protocol · claude-agent-acp',
+    supportsWebSession: false,
+    supportsQuickNewConversation: false,
+    tabs: [{ id: 'overview', label: 'Overview' }]
   }
 }
 

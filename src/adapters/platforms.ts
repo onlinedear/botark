@@ -100,8 +100,37 @@ export const PLATFORMS: readonly PlatformDescriptor[] = [
     availability: 'available',
     monogram: 'Or',
     homeUrl: 'https://orca.dev/docs/bots'
+  },
+  {
+    id: 'kiro',
+    name: 'Kiro CLI',
+    description: '本机 Kiro CLI 编程智能体 · 通过 ACP 协议直连，流式对话、工具调用与权限确认',
+    availability: 'available',
+    monogram: 'Ki',
+    homeUrl: 'https://kiro.dev/cli'
+  },
+  {
+    id: 'claude-code',
+    name: 'Claude Code',
+    description: '本机 Claude Code 编程智能体 · 通过官方 ACP 适配器直连，流式对话、工具调用与权限确认',
+    availability: 'available',
+    monogram: 'Cc',
+    homeUrl: 'https://github.com/agentclientprotocol/claude-agent-acp'
   }
 ]
+
+/** Local CLIs driven through the generic ACP adapter (same ids as the main-process presets). */
+export const ACP_PLATFORM_IDS = ['kiro', 'claude-code'] as const satisfies readonly PlatformId[]
+export type AcpPlatformId = (typeof ACP_PLATFORM_IDS)[number]
+
+export function isAcpPlatform(id: PlatformId | null | undefined): id is AcpPlatformId {
+  return id != null && (ACP_PLATFORM_IDS as readonly PlatformId[]).includes(id)
+}
+
+/** Settings tab of an ACP platform's accounts page. */
+export function acpAccountsTab(id: AcpPlatformId): `${AcpPlatformId}-accounts` {
+  return `${id}-accounts`
+}
 
 export function getPlatform(id: PlatformId): PlatformDescriptor {
   const platform = PLATFORMS.find((p) => p.id === id)
