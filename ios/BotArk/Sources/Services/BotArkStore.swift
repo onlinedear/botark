@@ -783,12 +783,13 @@ public final class BotArkStore {
 
     /// Synced desktop bots eligible for new collaboration rooms: excludes Orca
     /// (1-1 only on desktop), phone-local standalone bots, and offline bots.
+    /// A desktop bot that also has a direct credential (Hermes / OpenClaw offline
+    /// access) still runs rooms on the desktop, so it stays eligible.
     public var eligibleRoomBots: [SyncedBot] {
         snapshot.bots.filter { bot in
             bot.platformId.supportsCollabRooms &&
             !bot.isStandaloneWeb &&
             !bot.id.hasPrefix("bot_ios_") &&
-            directCredential(for: bot) == nil &&
             status(for: bot).isLive
         }
     }
