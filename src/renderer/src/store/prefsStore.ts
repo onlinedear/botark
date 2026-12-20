@@ -16,7 +16,7 @@ interface PrefsState {
 export function resolveInitialLocale(preferredLanguages: readonly string[]): Locale {
   for (const tag of preferredLanguages) {
     const language = tag.split(/[-_]/)[0]?.toLowerCase()
-    if (language === 'en' || language === 'zh') return language
+    if (language === 'en' || language === 'zh' || language === 'ja') return language
   }
   return 'en'
 }
@@ -56,7 +56,7 @@ export function startPrefsSync(): () => void {
   const apply = () => {
     const { theme, locale } = usePrefsStore.getState()
     root.dataset.theme = resolve(theme)
-    root.lang = locale === 'zh' ? 'zh-CN' : 'en'
+    root.lang = locale === 'zh' ? 'zh-CN' : locale === 'ja' ? 'ja' : 'en'
     syncLocale(locale)
   }
   apply()
