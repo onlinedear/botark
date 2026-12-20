@@ -232,7 +232,8 @@ export function MobileSyncSettingsPanel() {
                     key={ip}
                     className="rounded-md bg-surface px-2 py-0.5 font-mono text-[11px] text-ink ring-1 ring-line/70"
                   >
-                    {ip}:{state.port}
+                    {/* https:// relay origins carry their own port */}
+                    {ip.startsWith('https://') ? ip : `${ip}:${state.port}`}
                   </span>
                 ))}
               </div>
