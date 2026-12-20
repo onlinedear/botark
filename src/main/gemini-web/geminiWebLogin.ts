@@ -255,8 +255,8 @@ export async function openGeminiWebLoginWindow(accountId: string, parent?: Brows
     const id = 'botark-gemini-web-session-banner'
     const banner = buildGoogleFallbackBannerScript({
       id,
-      title: nativeDisplayCopy("BotArk 尚未验证 Gemini 网页版会话", "BotArk hasn’t verified the Gemini Web session yet."),
-      detail: message + nativeDisplayCopy(" 也可在系统浏览器登录 gemini.google.com 后，将 Cookie 或「Copy as cURL」粘贴到 BotArk 的「添加 Bot」窗口。", " You can also sign in at gemini.google.com in your browser and paste credentials in Add Bot."),
+      title: nativeDisplayCopy("Link 尚未验证 Gemini 网页版会话", "Link hasn’t verified the Gemini Web session yet."),
+      detail: message + nativeDisplayCopy(" 也可在系统浏览器登录 gemini.google.com 后，将 Cookie 或「Copy as cURL」粘贴到 Link 的「添加 Bot」窗口。", " You can also sign in at gemini.google.com in your browser and paste credentials in Add Bot."),
       buttonLabel: nativeDisplayCopy("在系统浏览器打开", "Open in browser"),
       actionUrl: 'botark-external://open'
     })
@@ -316,7 +316,7 @@ export async function openGeminiWebLoginWindow(accountId: string, parent?: Brows
       await wc.executeJavaScript(
         buildGoogleFallbackBannerScript({
           title: nativeDisplayCopy("Google 登录受限或需要通行密钥", "Google sign-in is restricted or requires a passkey."),
-          detail: nativeDisplayCopy("可点击「兼容模式重试」，也可在系统浏览器登录 gemini.google.com，再将请求的 Cookie 或「Copy as cURL」粘贴到 BotArk 的「添加 Bot」窗口。", "Retry in compatibility mode, or sign in to gemini.google.com in your browser and paste credentials in Add Bot."),
+          detail: nativeDisplayCopy("可点击「兼容模式重试」，也可在系统浏览器登录 gemini.google.com，再将请求的 Cookie 或「Copy as cURL」粘贴到 Link 的「添加 Bot」窗口。", "Retry in compatibility mode, or sign in to gemini.google.com in your browser and paste credentials in Add Bot."),
           buttonLabel: nativeDisplayCopy("在系统浏览器打开", "Open in browser"),
           actionUrl: 'botark-external://open',
           secondaryActions: [{ label: nativeDisplayCopy("兼容模式重试", "Retry in compatibility mode"), actionUrl: 'botark-action://retry-firefox-ua' }]

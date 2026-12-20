@@ -283,12 +283,12 @@ async function publish(req: PostRequest): Promise<void> {
     return
   }
   if (!canPostToSlackBinding(binding, req)) throw new Error('此话题的原 Slack 绑定已变更')
-  if (!current?.online) throw new Error('Slack 已断开，消息保留在 BotArk')
+  if (!current?.online) throw new Error('Slack 已断开，消息保留在 Link')
   const availability = current.availability
   const { channel, bindingGeneration } = binding
   const currentBinding = () => {
     if (connection !== current || !current.online || current.availability !== availability) {
-      throw new Error('Slack 连接已变更，消息保留在 BotArk')
+      throw new Error('Slack 连接已变更，消息保留在 Link')
     }
     const latest = prefs.bindings.find((item) => item.roomId === req.roomId)
     if (!latest || latest.bindingGeneration !== bindingGeneration || latest.channel !== channel || latest.thread !== binding.thread) {

@@ -366,7 +366,7 @@ export function GeneralSettingsSection({
         <div className="flex items-center justify-between px-4 py-3.5">
           <div>
             <p className="text-[14px] font-medium text-ink">{tr('Current version')}</p>
-            <p className="font-mono text-[12px] text-ink-muted">BotArk {version || '0.11.1'}</p>
+            <p className="font-mono text-[12px] text-ink-muted">Link {version || '0.11.1'}</p>
           </div>
           <Button
             size="sm"
@@ -388,9 +388,9 @@ export function GeneralSettingsSection({
 
         <div className="flex items-center justify-between px-4 py-3.5">
           <div>
-            <p className="text-[14px] font-medium text-ink">{tr('BotArk guide')}</p>
+            <p className="text-[14px] font-medium text-ink">{tr('Link guide')}</p>
             <p className="text-[12px] text-ink-muted">
-              {tr('Learn how BotArk connects accounts, runs collaboration rooms, and uses MCP tools.')}
+              {tr('Learn how Link connects accounts, runs collaboration rooms, and uses MCP tools.')}
             </p>
           </div>
           <Button
@@ -498,7 +498,7 @@ export function GeneralSettingsSection({
             <h3 className="text-[14px] font-semibold text-ink">{tr('Credential security')}</h3>
           </div>
           <p className="mt-1 text-[12px] text-ink-secondary">
-            {tr('BotArk encrypts OAuth tokens, refresh tokens, and proxy passwords using system secure storage.')}
+            {tr('Link encrypts OAuth tokens, refresh tokens, and proxy passwords using system secure storage.')}
           </p>
         </div>
         <div className="divide-y divide-line">

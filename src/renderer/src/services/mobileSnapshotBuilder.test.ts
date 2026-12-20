@@ -15,7 +15,7 @@ import { useRooms } from '@/rooms/roomStore'
 import { useBotStore } from '@/store/botStore'
 import type { Bot, BotAccount, ChatMessage } from '@/types'
 import { deriveRoomTasks } from '@/workspace/roomTasks'
-import { createMobileSnapshotBuilder, isDesktopOnlyMobilePlatform, resolveMediaForMobile } from './mobileSnapshotBuilder'
+import { createMobileSnapshotBuilder, isDesktopOnlyMobilePlatform, resolveMediaForMobile, toMobileApproval } from './mobileSnapshotBuilder'
 
 const MOBILE_PLATFORMS = new Set(['meta-muse', 'grok', 'hark', 'dot', 'hermes', 'antigravity', 'cue', 'ds-bot', 'orca'])
 const IMAGE_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
@@ -146,7 +146,7 @@ function buildReferenceSnapshot(approvals: Record<string, HermesApprovalView[]>)
   return {
     version: 1,
     updatedAtMs: Date.now(),
-    hostName: 'BotArk Desktop',
+    hostName: 'Link Desktop',
     selectedBotId: s.selectedBotId && desktopOnlyBots.has(s.selectedBotId) ? null : s.selectedBotId,
     groups: s.groups.map((g) => ({ id: g.id, name: g.name, collapsed: Boolean(s.collapsedGroups[g.id]) })),
     bots,
@@ -334,6 +334,8 @@ describe('createMobileSnapshotBuilder', () => {
   it('syncs orca bots, accounts, messages and room member platformId while gemini stays desktop-only', () => {
     expect(isDesktopOnlyMobilePlatform('orca')).toBe(false)
     expect(isDesktopOnlyMobilePlatform('gemini')).toBe(true)
+    expect(isDesktopOnlyMobilePlatform('kiro')).toBe(false)
+    expect(isDesktopOnlyMobilePlatform('claude-code')).toBe(false)
 
     useBotStore.setState((s) => ({
       accounts: {
@@ -390,5 +392,33 @@ describe('createMobileSnapshotBuilder', () => {
     const members = snapshot.rooms?.[0]?.members ?? []
     expect(members.find((member) => member.botId === 'bot_orca')?.platformId).toBe('orca')
     expect(members.find((member) => member.botId === 'bot_gem')?.platformId).toBeUndefined()
+  })
+})
+
+describe('toMobileApproval', () => {
+  it('turns an ACP request into the decisions it offers and drops the raw tool input', () => {
+    const view = toMobileApproval({
+      id: 'p1',
+      status: 'pending',
+      title: 'Claude Code 请求写入文件',
+      detail: 'notes.txt',
+      approvalType: 'acp_permission',
+      decisionOptionDetails: [
+        { kind: 'allow_always', label: 'Yes, allow all edits during this session', scope: 'o1' },
+        { kind: 'allow_once', scope: 'o2' },
+        { kind: 'deny', scope: 'o3' }
+      ],
+      raw: { toolCall: { rawInput: { content: 'x'.repeat(10_000) } } }
+    })
+    expect(view.decisionOptions).toEqual(['allow_always', 'allow_once', 'deny'])
+    expect(view.decisionLabels).toEqual({ allow_always: 'Yes, allow all edits during this session' })
+    expect(view.raw).toBeUndefined()
+    expect(view.title).toBe('Claude Code 请求写入文件')
+  })
+
+  it('keeps server-provided decisions and raw payloads for other platforms', () => {
+    const view = toMobileApproval({ id: 'm1', status: 'pending', title: 'Upload', decisionOptions: ['allow_once', 'deny'], raw: { a: 1 } })
+    expect(view.decisionOptions).toEqual(['allow_once', 'deny'])
+    expect(view.raw).toEqual({ a: 1 })
   })
 })

@@ -117,8 +117,8 @@ export function AcpConnectForm({ accountId, presetId, onConnected }: AcpConnectF
       </div>
       <p className="text-[12px] leading-relaxed text-ink-secondary">
         {desktopCopy(
-          'BotArk 通过 ACP 协议启动本机的 CLI，沿用它自己的登录，不保存任何凭据。需要确认的操作会在对话里弹出卡片。',
-          'BotArk starts the CLI on this computer over ACP and reuses its own login; no credentials are stored. Actions that need confirming show up as cards in the chat.'
+          'Link 通过 ACP 协议启动本机的 CLI，沿用它自己的登录，不保存任何凭据。需要确认的操作会在对话里弹出卡片。',
+          'Link starts the CLI on this computer over ACP and reuses its own login; no credentials are stored. Actions that need confirming show up as cards in the chat.'
         )}
       </p>
       {detection?.needsLogin && (

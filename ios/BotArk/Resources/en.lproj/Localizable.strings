@@ -64,7 +64,7 @@
 "Invalid Encrypted Data Format" = "Invalid Encrypted Data Format";
 "Invalid Encryption Key Format" = "Invalid Encryption Key Format";
 "Invalid Hermes server URL: %@" = "Invalid Hermes server URL: %@";
-"Invalid QR code. Scan the pairing code in BotArk’s desktop Mobile Sync settings." = "Invalid QR code. Scan the pairing code in BotArk’s desktop Mobile Sync settings.";
+"Invalid QR code. Scan the pairing code in Link’s desktop Mobile Sync settings." = "Invalid QR code. Scan the pairing code in Link’s desktop Mobile Sync settings.";
 "Manus Cue Personal Agent" = "Manus Cue Personal Agent";
 "Media Attachment" = "Media Attachment";
 "Message %@…" = "Message %@…";
@@ -100,7 +100,7 @@
 "Paste the Key from Desktop" = "Paste the Key from Desktop";
 "Personal Agents" = "Personal Agents";
 "Pinned" = "Pinned";
-"Point the camera at the BotArk desktop pairing code" = "Point the camera at the BotArk desktop pairing code";
+"Point the camera at the Link desktop pairing code" = "Point the camera at the Link desktop pairing code";
 "Reconnect" = "Reconnect";
 "Reload" = "Reload";
 "Remove Standalone Bot" = "Remove Standalone Bot";
@@ -149,7 +149,7 @@
 "Connect to the desktop app to message collaboration rooms." = "Connect to the desktop app to message collaboration rooms.";
 "Continue Desktop Rooms Here" = "Continue Desktop Rooms Here";
 "Coordinating…" = "Coordinating…";
-"Create a collaboration room or turn on Administrator Dispatch in BotArk on your computer. Pair over Mobile Sync to see members, tasks and replies here." = "Create a collaboration room or turn on Administrator Dispatch in BotArk on your computer. Pair over Mobile Sync to see members, tasks and replies here.";
+"Create a collaboration room or turn on Administrator Dispatch in Link on your computer. Pair over Mobile Sync to see members, tasks and replies here." = "Create a collaboration room or turn on Administrator Dispatch in Link on your computer. Pair over Mobile Sync to see members, tasks and replies here.";
 "Done" = "Done";
 "Failed" = "Failed";
 "Final" = "Final";
@@ -181,11 +181,14 @@
 "Goal or first brief (optional, starts the round)" = "Goal or first brief (optional, starts the round)";
 "Missing room ID" = "Missing room ID";
 "New Collaboration Room" = "New Collaboration Room";
-"No connected room-eligible desktop bots found. Connect at least two bots in BotArk Desktop (Orca bots are 1-1 only)." = "No connected room-eligible desktop bots found. Connect at least two bots in BotArk Desktop (Orca bots are 1-1 only).";
+"No connected room-eligible desktop bots found. Connect at least two bots in Link Desktop (Orca bots are 1-1 only)." = "No connected room-eligible desktop bots found. Connect at least two bots in Link Desktop (Orca bots are 1-1 only).";
 "Reply Mode" = "Reply Mode";
 "Room name (default: %@)" = "Room name (default: %@)";
 "Room name (optional)" = "Room name (optional)";
 "Room name must be at most %lld characters." = "Room name must be at most %lld characters.";
-"This desktop does not support creating rooms yet. Update BotArk Desktop and reconnect." = "This desktop does not support creating rooms yet. Update BotArk Desktop and reconnect.";
+"This desktop does not support creating rooms yet. Update Link Desktop and reconnect." = "This desktop does not support creating rooms yet. Update Link Desktop and reconnect.";
 "Turn limit must be between %lld and %lld." = "Turn limit must be between %lld and %lld.";
 "Turn limit: %lld" = "Turn limit: %lld";
+
+"Always Deny" = "Always Deny";
+"Runs on your computer" = "Runs on your computer";

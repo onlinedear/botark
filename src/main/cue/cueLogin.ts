@@ -299,7 +299,7 @@ export async function openCueLoginWindow(
         buildGoogleFallbackBannerScript({
           title: nativeDisplayCopy("通行密钥无法完成时，可改用系统浏览器或密码登录", "If passkey sign-in doesn’t work, use your browser or sign in with a password."),
           detail:
-            nativeDisplayCopy("若 Windows 安全中心提示「使用通行密钥登录时出现问题」(密钥状态无效 0x8009000B)，可点「取消」在 Google 页面改用密码登录，或点击右侧「在系统浏览器登录」（Chrome / Edge 登录后会自动回到 BotArk）。", "If Windows Security shows a passkey error (0x8009000B), cancel and choose another sign-in option in Google or open sign-in in your browser."),
+            nativeDisplayCopy("若 Windows 安全中心提示「使用通行密钥登录时出现问题」(密钥状态无效 0x8009000B)，可点「取消」在 Google 页面改用密码登录，或点击右侧「在系统浏览器登录」（Chrome / Edge 登录后会自动回到 Link）。", "If Windows Security shows a passkey error (0x8009000B), cancel and choose another sign-in option in Google or open sign-in in your browser."),
           buttonLabel: nativeDisplayCopy("在系统浏览器登录", "Sign in with your browser"),
           actionUrl: 'botark-external://open',
           secondaryActions: [

@@ -17,7 +17,7 @@ final class SyncProtocolTests: XCTestCase {
         XCTAssertEqual(String.localizedStringWithFormat(format, 4), "已导入 4 个智能体")
         XCTAssertEqual(
             chinese.localizedString(forKey: "NSCameraUsageDescription", value: nil, table: "InfoPlist"),
-            "扫描 BotArk 电脑端二维码以配对设备。"
+            "扫描 Link 电脑端二维码以配对设备。"
         )
     }
 
@@ -72,6 +72,17 @@ final class SyncProtocolTests: XCTestCase {
         XCTAssertEqual(payload?.token, "abc123token")
         XCTAssertEqual(payload?.name, "MacBook Pro")
         XCTAssertEqual(payload?.fp, "9A12BC34")
+    }
+
+    func testRelayOriginHostsUseTlsAndIgnoreLanPort() {
+        let uri = "botark://pair?v=1&hosts=172.20.9.82,https%3A%2F%2Flink.cn.com&port=19472&token=t&key=k&name=Mac&fp=FP"
+        let payload = PairingPayload.parse(uri)
+        XCTAssertEqual(payload?.hosts, ["172.20.9.82", "https://link.cn.com"])
+        XCTAssertEqual(DesktopBridgeClient.origin(host: "172.20.9.82", port: 19472), "http://172.20.9.82:19472")
+        XCTAssertEqual(DesktopBridgeClient.origin(host: "https://link.cn.com", port: 19472), "https://link.cn.com")
+        XCTAssertEqual(DesktopBridgeClient.wsOrigin(host: "172.20.9.82", port: 19472), "ws://172.20.9.82:19472")
+        XCTAssertEqual(DesktopBridgeClient.wsOrigin(host: "https://link.cn.com", port: 19472), "wss://link.cn.com")
+        XCTAssertEqual(DesktopBridgeClient.displayEndpoint(host: "https://link.cn.com", port: 19472), "https://link.cn.com")
     }
 
     func testRejectInvalidPairingUris() {
@@ -253,6 +264,51 @@ final class SyncProtocolTests: XCTestCase {
         XCTAssertEqual(PlatformId.orca.defaultHomeUrl, "https://orca.dev/docs/bots")
         // Orca is desktop-configured; never offer on-device account creation.
         XCTAssertFalse(PlatformId.pickerOrder.contains(.orca))
+    }
+
+    /// Kiro CLI / Claude Code arrive only after advertising `acp-platform-v1`;
+    /// they are relayed through the desktop and never offered for sign-in.
+    func testDecodesAcpAgentsAndBuildsApprovalChoices() throws {
+        let json = """
+        {
+          "version": 1,
+          "updatedAtMs": 100,
+          "hostName": "Mac",
+          "selectedBotId": null,
+          "groups": [],
+          "bots": [
+            {"id": "bot_kiro", "platformId": "kiro", "name": "Kiro", "groupId": "g", "activeAccountId": "acc_kiro", "lastActivityAt": 1},
+            {"id": "bot_cc", "platformId": "claude-code", "name": "Claude", "groupId": "g", "activeAccountId": "acc_cc", "lastActivityAt": 2}
+          ],
+          "accounts": {},
+          "messages": {},
+          "approvals": {
+            "acc_cc": [{
+              "id": "p1",
+              "status": "pending",
+              "title": "Claude Code 请求写入文件",
+              "approvalType": "acp_permission",
+              "decisionOptions": ["deny", "allow_once", "allow_always"],
+              "decisionLabels": {"allow_always": "Yes, allow all edits during this session"}
+            }],
+            "acc_mu": [{"id": "m1", "status": "pending", "title": "Upload", "decisionOptions": ["allow_once", "deny"]}]
+          }
+        }
+        """
+        let decoded = try JSONDecoder().decode(WorkspaceSnapshot.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.bots.map(\.platformId), [.kiro, .claudeCode])
+        XCTAssertTrue(PlatformId.kiro.isDesktopRelayOnly)
+        XCTAssertTrue(PlatformId.claudeCode.isDesktopRelayOnly)
+        XCTAssertFalse(PlatformId.pickerOrder.contains(.kiro))
+        XCTAssertFalse(PlatformId.pickerOrder.contains(.claudeCode))
+        XCTAssertTrue(DesktopBridgeClient.syncCapabilities.split(separator: ",").contains("acp-platform-v1"))
+
+        let choices = try XCTUnwrap(decoded.approvals["acc_cc"]?.first?.acpChoices)
+        XCTAssertEqual(choices.map(\.decision), ["allow_once", "allow_always", "deny"])
+        XCTAssertEqual(choices[1].label, "Yes, allow all edits during this session")
+        XCTAssertTrue(choices[2].isDeny)
+        // Non-ACP approvals keep the fixed button row.
+        XCTAssertNil(decoded.approvals["acc_mu"]?.first?.acpChoices)
     }
 
     func testDesktopSnapshotReconcilesOptimisticRoomSendByID() {

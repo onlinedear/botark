@@ -1,5 +1,6 @@
 import type { AttachmentMeta, PlatformId } from '@adapters/types'
 import type { HermesApprovalView, MuseMediaPartView } from '@shared/ipc'
+import type { MuseApproval } from '@shared/museApprovals'
 import type {
   MobilePlatformId,
   MobileSyncedAccount,
@@ -27,13 +28,49 @@ const MAX_MOBILE_VIDEO_BYTES = 8 * 1024 * 1024
 
 /**
  * Version 1 companion clients decode platform IDs as closed enums. Gemini and
- * Gemini Web are not in that enum, so they never sync. Orca syncs, but the
- * desktop server strips it back out for clients that have not advertised the
- * `orca-platform-v1` capability (see `stripOrcaFromMobileSnapshot`).
+ * Gemini Web are not in that enum, so they never sync. Orca and the local ACP
+ * agents (Kiro CLI, Claude Code) sync, but the desktop server strips them back
+ * out for clients that have not advertised `orca-platform-v1` /
+ * `acp-platform-v1` (see `stripPlatformsFromMobileSnapshot`). The phone never
+ * runs those agents itself: it relays messages and approval decisions here.
  */
-export function isDesktopOnlyMobilePlatform(platformId: PlatformId): platformId is 'gemini' | 'gemini-web' | 'kiro' | 'claude-code' {
-  // Local ACP agents run as child processes of this desktop app; the phone apps cannot drive them yet.
-  return platformId === 'gemini' || platformId === 'gemini-web' || platformId === 'kiro' || platformId === 'claude-code'
+export function isDesktopOnlyMobilePlatform(platformId: PlatformId): platformId is 'gemini' | 'gemini-web' {
+  return platformId === 'gemini' || platformId === 'gemini-web'
+}
+
+type MobileDecision = NonNullable<HermesApprovalView['decisionOptions']>[number]
+const MOBILE_DECISIONS = new Set<string>(['allow_once', 'allow_session', 'allow_always', 'deny', 'deny_always'])
+
+/**
+ * Adapter approval -> the shape companion clients decode. ACP agents describe
+ * their choices per request (`decisionOptionDetails`), so the phone gets the
+ * decisions that request actually offers instead of a fixed button row.
+ */
+export function toMobileApproval(a: MuseApproval): HermesApprovalView {
+  const kinds: string[] = a.decisionOptions?.length
+    ? a.decisionOptions
+    : (a.decisionOptionDetails ?? []).map((option) => option.kind)
+  const offered = kinds.filter((kind): kind is MobileDecision => MOBILE_DECISIONS.has(kind))
+  const isAcp = a.approvalType === 'acp_permission'
+  const labels: NonNullable<HermesApprovalView['decisionLabels']> = {}
+  for (const option of a.decisionOptionDetails ?? []) {
+    const label = option.label?.trim()
+    if (label && MOBILE_DECISIONS.has(option.kind)) labels[option.kind as MobileDecision] = label
+  }
+  return {
+    id: a.id,
+    status: a.status,
+    title: a.title,
+    detail: a.detail,
+    approvalType: a.approvalType,
+    host: a.host,
+    decisionOptions: offered.length ? [...new Set(offered)] : undefined,
+    ...(Object.keys(labels).length ? { decisionLabels: labels } : {}),
+    reason: a.reason,
+    // An ACP request's raw payload can carry a whole tool input (a file being
+    // written); the phone renders title + detail only, so keep it off the wire.
+    raw: isAcp ? undefined : a.raw
+  }
 }
 
 const resolvedMediaCache = new Map<string, MuseMediaPartView>()
@@ -203,7 +240,9 @@ const MOBILE_PLATFORM_IDS = new Set<string>([
   'antigravity',
   'cue',
   'ds-bot',
-  'orca'
+  'orca',
+  'kiro',
+  'claude-code'
 ])
 
 function toMobilePlatformId(platformId: PlatformId): MobilePlatformId | undefined {
@@ -673,7 +712,7 @@ export function createMobileSnapshotBuilder(): (
     return {
       version: 1,
       updatedAtMs: Date.now(),
-      hostName: 'BotArk Desktop',
+      hostName: 'Link Desktop',
       selectedBotId: s.selectedBotId && desktopOnlyBots.has(s.selectedBotId) ? null : s.selectedBotId,
       groups: groupsOut,
       bots: botsOut,

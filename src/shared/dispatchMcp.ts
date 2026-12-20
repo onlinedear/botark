@@ -1,7 +1,7 @@
 export const DISPATCH_MCP_CHANNEL = 'botark:dispatch-mcp'
 
 export const DISPATCH_DOT_INSTRUCTION =
-  'When I ask you to delegate to a BotArk/Grok agent, call delegate_task with only the current task content.'
+  'When I ask you to delegate to a Link/Grok agent, call delegate_task with only the current task content.'
 
 export interface DispatchAgentTarget {
   accountId: string

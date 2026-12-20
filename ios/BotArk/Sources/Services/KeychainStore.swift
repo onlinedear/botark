@@ -3,7 +3,8 @@ import Security
 
 /// Hardware-backed iOS Keychain storage for paired desktop tokens & direct-connect Hermes API keys.
 public enum KeychainStore {
-    private static let service = "com.qybaihe.botark.ios"
+    // Keychain items are already scoped to the app's own bundle id, so this rename loses no data.
+    private static let service = "com.onlinedear.link.ios"
     private static let pairedDesktopKey = "paired_desktop_info_v1"
     private static let directHermesKey = "direct_hermes_credentials_v1"
 

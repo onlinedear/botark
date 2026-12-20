@@ -10,7 +10,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.qybaihe.botark"
+        applicationId = "com.onlinedear.link"
         minSdk = 26
         targetSdk = 35
         versionCode = 23

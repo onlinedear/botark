@@ -166,7 +166,7 @@ function createMainWindow(): BrowserWindow {
     minWidth: 1080,
     minHeight: 620,
     show: false,
-    title: 'BotArk',
+    title: 'Link',
     backgroundColor: '#f7f7f8',
     autoHideMenuBar: true,
     ...(windowIcon ? { icon: windowIcon } : {}),

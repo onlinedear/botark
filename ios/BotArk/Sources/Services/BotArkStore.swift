@@ -116,7 +116,7 @@ public final class BotArkStore {
 
     public func pair(withUri rawUri: String) async {
         guard let payload = PairingPayload.parse(rawUri) else {
-            lastError = String(localized: "Invalid QR code. Scan the pairing code in BotArk’s desktop Mobile Sync settings.")
+            lastError = String(localized: "Invalid QR code. Scan the pairing code in Link’s desktop Mobile Sync settings.")
             return
         }
         pairingBusy = true
@@ -560,7 +560,7 @@ public final class BotArkStore {
         }
         guard canCreateRooms, let desktop = pairedDesktop else {
             throw DesktopBridgeError.serverError(
-                String(localized: "This desktop does not support creating rooms yet. Update BotArk Desktop and reconnect.")
+                String(localized: "This desktop does not support creating rooms yet. Update Link Desktop and reconnect.")
             )
         }
         let request = CreateRoomRequest(
@@ -770,7 +770,7 @@ public final class BotArkStore {
             if let accountId = env.accountId, let pending = env.pending {
                 snapshot.approvals[accountId] = pending
                 if let first = pending.first {
-                    let botName = snapshot.bots.first { $0.activeAccountId == accountId }?.name ?? "BotArk"
+                    let botName = snapshot.bots.first { $0.activeAccountId == accountId }?.name ?? "Link"
                     postLocalNotification(title: String.localizedStringWithFormat(String(localized: "%@ Needs Security Approval"), botName), body: first.title)
                 }
             }

@@ -262,8 +262,8 @@ export async function openAntigravityLoginWindow(accountId: string, parent?: Bro
     const id = 'botark-antigravity-session-banner'
     const banner = buildGoogleFallbackBannerScript({
       id,
-      title: nativeDisplayCopy("BotArk 尚未验证 Antigravity 会话", "BotArk hasn’t verified the Antigravity session yet."),
-      detail: message + nativeDisplayCopy(" 也可在系统浏览器完成登录后，将 Cookie 或「Copy as cURL」粘贴到 BotArk 的「添加 Bot」窗口。", " You can also finish signing in in your browser and return to BotArk."),
+      title: nativeDisplayCopy("Link 尚未验证 Antigravity 会话", "Link hasn’t verified the Antigravity session yet."),
+      detail: message + nativeDisplayCopy(" 也可在系统浏览器完成登录后，将 Cookie 或「Copy as cURL」粘贴到 Link 的「添加 Bot」窗口。", " You can also finish signing in in your browser and return to Link."),
       buttonLabel: nativeDisplayCopy("在系统浏览器打开", "Open in browser"),
       actionUrl: 'botark-external://open'
     })
@@ -323,7 +323,7 @@ export async function openAntigravityLoginWindow(accountId: string, parent?: Bro
       await wc.executeJavaScript(
         buildGoogleFallbackBannerScript({
           title: nativeDisplayCopy("Google 登录受限或需要通行密钥", "Google sign-in is restricted or requires a passkey."),
-          detail: nativeDisplayCopy("可点击「兼容模式重试」，也可在系统浏览器完成登录，再将 Antigravity 请求的 Cookie 或「Copy as cURL」粘贴到 BotArk 的「添加 Bot」窗口。", "Retry here, or sign in to Antigravity in your browser. Browser sign-in alone does not connect BotArk; return to Add Bot to complete the account import."),
+          detail: nativeDisplayCopy("可点击「兼容模式重试」，也可在系统浏览器完成登录，再将 Antigravity 请求的 Cookie 或「Copy as cURL」粘贴到 Link 的「添加 Bot」窗口。", "Retry here, or sign in to Antigravity in your browser. Browser sign-in alone does not connect Link; return to Add Bot to complete the account import."),
           buttonLabel: nativeDisplayCopy("在系统浏览器打开", "Open in browser"),
           actionUrl: 'botark-external://open',
           secondaryActions: [{ label: nativeDisplayCopy("兼容模式重试", "Retry in compatibility mode"), actionUrl: 'botark-action://retry-firefox-ua' }]

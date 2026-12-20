@@ -217,7 +217,7 @@ export function DispatchMcpSettingsPanel() {
           <div>
             <div className="text-[13px] font-medium text-ink">{tr('Confirm each task on desktop before sending')}</div>
             <div className="mt-0.5 text-[12px] text-ink-secondary">
-              {tr('Show an approval prompt in BotArk every time Dot asks to delegate a task.')}
+              {tr('Show an approval prompt in Link every time Dot asks to delegate a task.')}
             </div>
           </div>
           <SwitchPill
@@ -303,7 +303,7 @@ export function DispatchMcpSettingsPanel() {
           <li>{tr('Check the Grok Bot agents above and click Enable connector (requires cloudflared, e.g. `brew install cloudflared`).')}</li>
           <li>{tr('In ChatGPT / Dot, open Settings → Connectors → Advanced / Developer mode, choose Add MCP server (custom connector), and paste the HTTPS MCP URL above.')}</li>
           <li>{tr('Set authentication to Bearer token (Authorization header) and paste the access token above.')}</li>
-          <li>{tr('Start a private Dot chat and ask naturally, for example: "Use my BotArk research agent to summarize today’s AI news." Dot will call list_agents, delegate_task, and get_task_result for you.')}</li>
+          <li>{tr('Start a private Dot chat and ask naturally, for example: "Use my Link research agent to summarize today’s AI news." Dot will call list_agents, delegate_task, and get_task_result for you.')}</li>
         </ol>
 
         <div className="mt-4 rounded-xl bg-main p-3.5 ring-1 ring-line/60">

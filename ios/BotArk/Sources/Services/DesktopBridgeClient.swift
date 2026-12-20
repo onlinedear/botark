@@ -29,8 +29,30 @@ public actor DesktopBridgeClient {
     /// (their closed PlatformId enum would fail snapshot decoding).
     /// `room-create-v1`: this build can create collaboration rooms on a desktop
     /// that echoes the same capability back in `/pair`, `/snapshot`, and WS snapshots.
-    static let syncCapabilities = "orca-platform-v1,room-create-v1"
+    /// `acp-platform-v1`: same contract for "kiro" and "claude-code" (local ACP
+    /// agents on the desktop; the phone relays messages and approval decisions).
+    static let syncCapabilities = "orca-platform-v1,acp-platform-v1,room-create-v1"
     public static let roomCreateCapability = "room-create-v1"
+
+    /// A pairing host is either a bare LAN/Tailscale IP (reached as
+    /// `http://<ip>:<port>`) or a full `https://` relay origin advertised by the
+    /// desktop, which already carries its own port and is reached over TLS.
+    static func isRelayOrigin(_ host: String) -> Bool {
+        host.lowercased().hasPrefix("https://")
+    }
+
+    static func origin(host: String, port: Int) -> String {
+        isRelayOrigin(host) ? host : "http://\(host):\(port)"
+    }
+
+    static func wsOrigin(host: String, port: Int) -> String {
+        isRelayOrigin(host) ? "wss://" + host.dropFirst("https://".count) : "ws://\(host):\(port)"
+    }
+
+    /// Human-readable endpoint for settings screens.
+    public static func displayEndpoint(host: String, port: Int) -> String {
+        isRelayOrigin(host) ? host : "\(host):\(port)"
+    }
 
     private let session: URLSession
     private var wsTask: URLSessionWebSocketTask?
@@ -50,7 +72,7 @@ public actor DesktopBridgeClient {
         await withTaskGroup(of: String?.self) { group in
             for host in hosts {
                 group.addTask { [session] in
-                    guard let url = URL(string: "http://\(host):\(port)/api/mobile/v1/ping") else { return nil }
+                    guard let url = URL(string: "\(Self.origin(host: host, port: port))/api/mobile/v1/ping") else { return nil }
                     var req = URLRequest(url: url)
                     req.timeoutInterval = 3.0
                     do {
@@ -83,7 +105,7 @@ public actor DesktopBridgeClient {
         guard let activeHost = await probeBestHost(hosts: payload.hosts, port: payload.port) else {
             throw DesktopBridgeError.noReachableHost(payload.hosts)
         }
-        guard let url = URL(string: "http://\(activeHost):\(payload.port)/api/mobile/v1/pair?caps=\(Self.syncCapabilities)") else {
+        guard let url = URL(string: "\(Self.origin(host: activeHost, port: payload.port))/api/mobile/v1/pair?caps=\(Self.syncCapabilities)") else {
             throw DesktopBridgeError.invalidResponse("Bad pair URL")
         }
 
@@ -140,7 +162,7 @@ public actor DesktopBridgeClient {
     public func fetchSnapshotState(
         desktop: PairedDesktopInfo
     ) async throws -> (snapshot: WorkspaceSnapshot, capabilities: [String]) {
-        guard let url = URL(string: "http://\(desktop.activeHost):\(desktop.port)/api/mobile/v1/snapshot?caps=\(Self.syncCapabilities)") else {
+        guard let url = URL(string: "\(Self.origin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/snapshot?caps=\(Self.syncCapabilities)") else {
             throw DesktopBridgeError.invalidResponse("Invalid URL")
         }
         var req = URLRequest(url: url)
@@ -167,7 +189,7 @@ public actor DesktopBridgeClient {
     ) async throws -> String? {
         let pathSegment = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#%"))
         let encodedBot = botId.addingPercentEncoding(withAllowedCharacters: pathSegment) ?? botId
-        guard let url = URL(string: "http://\(desktop.activeHost):\(desktop.port)/api/mobile/v1/bots/\(encodedBot)/send") else {
+        guard let url = URL(string: "\(Self.origin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/bots/\(encodedBot)/send") else {
             throw DesktopBridgeError.invalidResponse("Invalid URL")
         }
         struct SendPayload: Encodable {
@@ -199,7 +221,7 @@ public actor DesktopBridgeClient {
 
     public func stopGeneration(desktop: PairedDesktopInfo, botId: String) async {
         let encodedBot = botId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? botId
-        guard let url = URL(string: "http://\(desktop.activeHost):\(desktop.port)/api/mobile/v1/bots/\(encodedBot)/stop") else { return }
+        guard let url = URL(string: "\(Self.origin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/bots/\(encodedBot)/stop") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("Bearer \(desktop.deviceToken)", forHTTPHeaderField: "Authorization")
@@ -208,7 +230,7 @@ public actor DesktopBridgeClient {
 
     public func startNewSession(desktop: PairedDesktopInfo, botId: String) async {
         let encodedBot = botId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? botId
-        guard let url = URL(string: "http://\(desktop.activeHost):\(desktop.port)/api/mobile/v1/bots/\(encodedBot)/new-session") else { return }
+        guard let url = URL(string: "\(Self.origin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/bots/\(encodedBot)/new-session") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("Bearer \(desktop.deviceToken)", forHTTPHeaderField: "Authorization")
@@ -223,7 +245,7 @@ public actor DesktopBridgeClient {
     ) async throws -> String? {
         let pathSegment = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#%"))
         let encodedRoom = roomId.addingPercentEncoding(withAllowedCharacters: pathSegment) ?? roomId
-        guard let url = URL(string: "http://\(desktop.activeHost):\(desktop.port)/api/mobile/v1/rooms/\(encodedRoom)/send") else {
+        guard let url = URL(string: "\(Self.origin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/rooms/\(encodedRoom)/send") else {
             throw DesktopBridgeError.invalidResponse("Invalid URL")
         }
         struct SendPayload: Encodable {
@@ -250,7 +272,7 @@ public actor DesktopBridgeClient {
         desktop: PairedDesktopInfo,
         request requestBody: CreateRoomRequest
     ) async throws -> CreateRoomApiResponse {
-        guard let url = URL(string: "http://\(desktop.activeHost):\(desktop.port)/api/mobile/v1/rooms") else {
+        guard let url = URL(string: "\(Self.origin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/rooms") else {
             throw DesktopBridgeError.invalidResponse("Invalid URL")
         }
         var req = URLRequest(url: url)
@@ -274,7 +296,7 @@ public actor DesktopBridgeClient {
 
     public func stopRoom(desktop: PairedDesktopInfo, roomId: String) async {
         let encodedRoom = roomId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? roomId
-        guard let url = URL(string: "http://\(desktop.activeHost):\(desktop.port)/api/mobile/v1/rooms/\(encodedRoom)/stop") else { return }
+        guard let url = URL(string: "\(Self.origin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/rooms/\(encodedRoom)/stop") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("Bearer \(desktop.deviceToken)", forHTTPHeaderField: "Authorization")
@@ -290,7 +312,7 @@ public actor DesktopBridgeClient {
     ) async throws {
         let a = accountId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? accountId
         let p = approvalId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? approvalId
-        guard let url = URL(string: "http://\(desktop.activeHost):\(desktop.port)/api/mobile/v1/approvals/\(a)/\(p)") else { return }
+        guard let url = URL(string: "\(Self.origin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/approvals/\(a)/\(p)") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -313,7 +335,7 @@ public actor DesktopBridgeClient {
     ) {
         disconnectWebSocket()
         guard let tokenParam = desktop.deviceToken.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "ws://\(desktop.activeHost):\(desktop.port)/api/mobile/v1/ws?token=\(tokenParam)&caps=\(Self.syncCapabilities)") else {
+              let url = URL(string: "\(Self.wsOrigin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/ws?token=\(tokenParam)&caps=\(Self.syncCapabilities)") else {
             onDisconnect(DesktopBridgeError.invalidResponse("Bad WS URL"))
             return
         }

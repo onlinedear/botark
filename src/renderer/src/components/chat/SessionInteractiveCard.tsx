@@ -166,7 +166,7 @@ export const SessionInteractiveCard = memo(function SessionInteractiveCard({
           onClick={openInApp}
           className="press flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full bg-main px-3 text-[12.5px] font-medium text-ink ring-1 ring-line-strong hover:bg-hover"
         >
-          {widget.actionLabel || (isVault ? desktopCopy("在应用内填写安全卡片", "Complete the secure form in BotArk") : desktopCopy("在隔离视图中操作", "Open in an isolated view"))}
+          {widget.actionLabel || (isVault ? desktopCopy("在应用内填写安全卡片", "Complete the secure form in Link") : desktopCopy("在隔离视图中操作", "Open in an isolated view"))}
         </button>
         <button
           type="button"

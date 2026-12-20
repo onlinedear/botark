@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>BotArk</string>
+	<string>Link</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -24,7 +24,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.qybaihe.botark.pair</string>
+			<string>com.onlinedear.link.pair</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>botark</string>
@@ -41,9 +41,9 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan a QR code from BotArk on your computer to pair this device.</string>
+	<string>Scan a QR code from Link on your computer to pair this device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>BotArk uses your local network to connect to your paired computer.</string>
+	<string>Link uses your local network to connect to your paired computer.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>PlusJakartaSans-Regular.ttf</string>

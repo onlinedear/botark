@@ -21,7 +21,43 @@ import {
   fingerprintFromKey,
   generateAes256KeyBase64Url
 } from './mobileSyncCrypto'
-import { MobileSyncServer } from './mobileSyncServer'
+import {
+  MOBILE_SYNC_RELAY_ENV,
+  MobileSyncServer,
+  discoverPairingHosts,
+  parseRelayOrigins
+} from './mobileSyncServer'
+
+describe('mobile sync relay origins', () => {
+  it('accepts only bare https origins and dedupes them', () => {
+    expect(
+      parseRelayOrigins(
+        ' https://link.cn.com , https://link.cn.com/, http://plain.example, https://a.example/sub, https://u:p@b.example, nonsense, https://relay.example:8443'
+      )
+    ).toEqual(['https://link.cn.com', 'https://relay.example:8443'])
+    expect(parseRelayOrigins(undefined)).toEqual([])
+  })
+
+  it('appends relays after LAN hosts so phones on the LAN still prefer the direct path', () => {
+    const hosts = discoverPairingHosts({ [MOBILE_SYNC_RELAY_ENV]: 'https://link.cn.com' })
+    expect(hosts[hosts.length - 1]).toBe('https://link.cn.com')
+    expect(hosts.length).toBeGreaterThan(1)
+    expect(discoverPairingHosts({})).not.toContain('https://link.cn.com')
+  })
+
+  it('round-trips a relay origin through the pairing URI', () => {
+    const uri = buildPairingUri({
+      version: 1,
+      hosts: ['172.20.9.82', 'https://link.cn.com'],
+      port: 19472,
+      token: 't',
+      key: 'k',
+      name: 'Mac',
+      fp: 'FP'
+    })
+    expect(parsePairingUri(uri)?.hosts).toEqual(['172.20.9.82', 'https://link.cn.com'])
+  })
+})
 
 describe('mobileSyncCrypto & Pairing URI', () => {
   it('round-trips AES-256-GCM combined base64 matching Apple CryptoKit SealedBox(combined:)', () => {
@@ -114,7 +150,7 @@ describe('MobileSyncServer zero-server LAN bridge', () => {
         const response = await fetch(`${base}${path}`)
         const html = await response.text()
         expect(response.headers.get('cache-control')).toBe('no-store')
-        expect(html).toContain('BotArk Desktop settings')
+        expect(html).toContain('Link Desktop settings')
         expect(html).not.toContain('botark://pair')
         expect(html).not.toContain(parsedUri.token)
         expect(html).not.toContain(parsedUri.key)

@@ -181,7 +181,7 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
     fun pair(rawUri: String, onSuccess: () -> Unit = {}) {
         val payload = PairingPayload.parse(rawUri)
         if (payload == null) {
-            _uiState.update { it.copy(lastError = "二维码格式无效，请扫描电脑端 BotArk 配对码") }
+            _uiState.update { it.copy(lastError = "二维码格式无效，请扫描电脑端 Link 配对码") }
             return
         }
         viewModelScope.launch {
@@ -570,7 +570,7 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val desktop = state.pairedDesktop
         if (desktop == null || !state.connectionState.isBridgeConnected) {
-            viewModelScope.launch { commandErrorChannel.send("请连接电脑端 BotArk 后在协作群中发消息") }
+            viewModelScope.launch { commandErrorChannel.send("请连接电脑端 Link 后在协作群中发消息") }
             return
         }
         val clientMsgId = "and_room_${UUID.randomUUID()}"
@@ -622,7 +622,7 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val desktop = state.pairedDesktop
         if (!state.canCreateRooms || desktop == null) {
-            onError("当前电脑端暂不支持新建协作群，请更新 BotArk 电脑端并重新连接")
+            onError("当前电脑端暂不支持新建协作群，请更新 Link 电脑端并重新连接")
             return
         }
         if (state.creatingRoom) return

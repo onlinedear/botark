@@ -64,7 +64,7 @@
 "Invalid Encrypted Data Format" = "密文数据格式损坏";
 "Invalid Encryption Key Format" = "加密密钥格式无效";
 "Invalid Hermes server URL: %@" = "Hermes 服务地址无效：%@";
-"Invalid QR code. Scan the pairing code in BotArk’s desktop Mobile Sync settings." = "二维码格式无效，请扫描 BotArk 电脑端「iOS 扫码同步」中的配对码。";
+"Invalid QR code. Scan the pairing code in Link’s desktop Mobile Sync settings." = "二维码格式无效，请扫描 Link 电脑端「iOS 扫码同步」中的配对码。";
 "Manus Cue Personal Agent" = "Manus Cue 个人智能体";
 "Media Attachment" = "媒体附件";
 "Message %@…" = "给 %@ 发消息...";
@@ -100,7 +100,7 @@
 "Paste the Key from Desktop" = "粘贴电脑端密钥";
 "Personal Agents" = "个人智能体";
 "Pinned" = "置顶";
-"Point the camera at the BotArk desktop pairing code" = "对准电脑端 BotArk 配对二维码";
+"Point the camera at the Link desktop pairing code" = "对准电脑端 Link 配对二维码";
 "Reconnect" = "重连";
 "Reload" = "重新加载";
 "Remove Standalone Bot" = "移除此独立 Bot";
@@ -136,7 +136,7 @@
 "Unsupported Image Format" = "不支持的图片格式";
 "Unsupported sync bundle format: %@" = "不支持的同步包格式：%@";
 "Video Preview" = "视频预览";
-"Your AI Workspace on iPhone" = "你的随身 AI 方舟";
+"Your AI Workspace on iPhone" = "你的随身 AI 工作台";
 "%@ is replying · Turn %lld/%lld" = "%@ 正在回复 · 第 %lld/%lld 轮";
 "%@ is replying…" = "%@ 正在回复…";
 "%@ is thinking…" = "%@ 正在思考…";
@@ -146,10 +146,10 @@
 "Admin Dispatch" = "管理员调度";
 "Attachment" = "附件";
 "Auto" = "自动接力";
-"Connect to the desktop app to message collaboration rooms." = "请连接电脑端 BotArk 后在协作群中发消息。";
+"Connect to the desktop app to message collaboration rooms." = "请连接电脑端 Link 后在协作群中发消息。";
 "Continue Desktop Rooms Here" = "在手机上接续电脑端协作群";
 "Coordinating…" = "正在协调…";
-"Create a collaboration room or turn on Administrator Dispatch in BotArk on your computer. Pair over Mobile Sync to see members, tasks and replies here." = "在电脑端 BotArk 创建协作群或开启「管理员调度」，扫码配对后即可在这里查看成员、任务进度并接续讨论。";
+"Create a collaboration room or turn on Administrator Dispatch in Link on your computer. Pair over Mobile Sync to see members, tasks and replies here." = "在电脑端 Link 创建协作群或开启「管理员调度」，扫码配对后即可在这里查看成员、任务进度并接续讨论。";
 "Done" = "已完成";
 "Failed" = "失败";
 "Final" = "最终结论";
@@ -181,11 +181,14 @@
 "Goal or first brief (optional, starts the round)" = "任务目标或首条消息（选填，填写后立即开始协作）";
 "Missing room ID" = "缺少协作群 ID";
 "New Collaboration Room" = "新建协作群";
-"No connected room-eligible desktop bots found. Connect at least two bots in BotArk Desktop (Orca bots are 1-1 only)." = "暂无可用成员，请先在电脑端 BotArk 连接至少两个智能体（Orca Bot 暂仅支持单聊）。";
+"No connected room-eligible desktop bots found. Connect at least two bots in Link Desktop (Orca bots are 1-1 only)." = "暂无可用成员，请先在电脑端 Link 连接至少两个智能体（Orca Bot 暂仅支持单聊）。";
 "Reply Mode" = "发言模式";
 "Room name (default: %@)" = "群聊名称（默认：%@）";
 "Room name (optional)" = "群聊名称（选填）";
 "Room name must be at most %lld characters." = "群聊名称最多 %lld 个字符。";
-"This desktop does not support creating rooms yet. Update BotArk Desktop and reconnect." = "当前电脑端暂不支持新建协作群，请更新 BotArk 电脑端并重新连接。";
+"This desktop does not support creating rooms yet. Update Link Desktop and reconnect." = "当前电脑端暂不支持新建协作群，请更新 Link 电脑端并重新连接。";
 "Turn limit must be between %lld and %lld." = "轮数上限须为 %lld–%lld 轮。";
 "Turn limit: %lld" = "轮数上限：%lld 轮";
+
+"Always Deny" = "总是拒绝";
+"Runs on your computer" = "在你的电脑上运行";

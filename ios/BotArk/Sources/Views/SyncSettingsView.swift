@@ -108,7 +108,7 @@ struct SyncSettingsView: View {
                                 .foregroundStyle(.white)
                                 .padding(.top, 2)
 
-                            Text("\(desktop.activeHost):\(String(desktop.port)) · \(desktop.fingerprint)")
+                            Text("\(DesktopBridgeClient.displayEndpoint(host: desktop.activeHost, port: desktop.port)) · \(desktop.fingerprint)")
                                 .font(ArkFont.mono(11))
                                 .foregroundStyle(Color.white.opacity(0.62))
                         }

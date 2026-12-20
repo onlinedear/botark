@@ -35,6 +35,14 @@ afterEach(() => {
 })
 
 describe('googleOAuthUaGuard', () => {
+  it('strips the renamed app token (Link/<ver>) like the old BotArk one', () => {
+    const raw =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Link/0.22.0 Chrome/147.0.7103.49 Electron/45.7.0 Safari/537.36'
+    expect(cleanChromeUserAgentForGoogle(raw, '147.0.7103.49', 'darwin')).toBe(
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.7103.49 Safari/537.36'
+    )
+  })
+
   it('strips Electron and BotArk tokens from User-Agent and Sec-CH-UA headers across OS platforms', () => {
     const rawWin =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) BotArk/0.12.1 Chrome/147.0.7103.49 Electron/45.2.1 Safari/537.36'

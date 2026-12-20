@@ -124,8 +124,8 @@ export function OrcaConnectForm({ accountId, onConnected }: OrcaConnectFormProps
       </div>
       <p className="text-[12px] leading-relaxed text-ink-secondary">
         {desktopCopy(
-          'BotArk 通过官方 orca CLI 与正在运行的 Orca 通信，不保存任何凭据；审批暂在 Orca 应用中处理。',
-          'BotArk talks to your running Orca through the documented orca CLI. No credentials are stored. Approvals stay in the Orca app for now.'
+          'Link 通过官方 orca CLI 与正在运行的 Orca 通信，不保存任何凭据；审批暂在 Orca 应用中处理。',
+          'Link talks to your running Orca through the documented orca CLI. No credentials are stored. Approvals stay in the Orca app for now.'
         )}
       </p>
 

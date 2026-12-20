@@ -109,7 +109,7 @@ fun BotListScreen(
             ) {
                 Image(
                     painter = painterResource(R.drawable.ic_botark_logo),
-                    contentDescription = "BotArk",
+                    contentDescription = "Link",
                     modifier = Modifier
                         .size(24.dp)
                         .shadow(4.dp, RoundedCornerShape(7.dp))
@@ -117,7 +117,7 @@ fun BotListScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "BotArk",
+                    text = "Link",
                     fontSize = 19.sp,
                     fontFamily = ArkSansFamily,
                     fontWeight = FontWeight.Bold,
@@ -400,7 +400,7 @@ private fun SignatureOnboarding(
 
             Image(
                 painter = painterResource(R.drawable.ic_botark_logo),
-                contentDescription = "BotArk",
+                contentDescription = "Link",
                 modifier = Modifier
                     .size(58.dp)
                     .shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black.copy(alpha = 0.25f))

@@ -1,2 +1,2 @@
-"NSCameraUsageDescription" = "Scan a QR code from BotArk on your computer to pair this device.";
-"NSLocalNetworkUsageDescription" = "BotArk uses your local network to connect to your paired computer.";
+"NSCameraUsageDescription" = "Scan a QR code from Link on your computer to pair this device.";
+"NSLocalNetworkUsageDescription" = "Link uses your local network to connect to your paired computer.";

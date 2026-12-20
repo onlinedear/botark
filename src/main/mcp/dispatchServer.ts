@@ -123,7 +123,7 @@ export async function startDispatchMcpServer(deps: DispatchServerDeps): Promise<
         return jsonResult(
           {
             error: 'agent_not_allowed',
-            message: 'This agent_id is not in the BotArk connector allowlist. Call list_agents to see allowed agents.'
+            message: 'This agent_id is not in the Link connector allowlist. Call list_agents to see allowed agents.'
           },
           true
         )
@@ -151,7 +151,7 @@ export async function startDispatchMcpServer(deps: DispatchServerDeps): Promise<
         const approved = await deps.confirmTask({ agentName, task }).catch(() => false)
         if (!approved) {
           return jsonResult(
-            { error: 'declined', message: 'The user declined this task on the BotArk desktop.' },
+            { error: 'declined', message: 'The user declined this task on the Link desktop.' },
             true
           )
         }
@@ -246,13 +246,13 @@ export async function startDispatchMcpServer(deps: DispatchServerDeps): Promise<
           {
             name: 'list_agents',
             description:
-              'List the BotArk / Grok Bot agents this connector is allowed to delegate tasks to. Returns { agents: [{ id, name, description }] }.',
+              'List the Link / Grok Bot agents this connector is allowed to delegate tasks to. Returns { agents: [{ id, name, description }] }.',
             inputSchema: { type: 'object', properties: {}, additionalProperties: false }
           },
           {
             name: 'delegate_task',
             description:
-              'Delegate one self-contained task to an allowlisted BotArk / Grok Bot agent in a fresh, isolated conversation. ' +
+              'Delegate one self-contained task to an allowlisted Link / Grok Bot agent in a fresh, isolated conversation. ' +
               'Pass only the current task text in `task` (never forward chat history or private transcripts). ' +
               'Returns { task_id, status, result } when finished, or { task_id, status: "running" } if still working—poll get_task_result with that task_id.',
             inputSchema: {

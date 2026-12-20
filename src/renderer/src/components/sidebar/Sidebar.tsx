@@ -7,7 +7,7 @@ import {
   ArkMobileLinkSvg,
   ArkPromptSparkSvg
 } from '@/components/ui/ArkGlyphs'
-import brandIcon from '@/assets/brand/botark-icon.png'
+import brandIcon from '@/assets/brand/link-icon.png'
 import { IconButton } from '@/components/ui/IconButton'
 import { t, useT } from '@/lib/i18n'
 import { runtimePlatform } from '@/lib/bridge'

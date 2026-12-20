@@ -1295,6 +1295,12 @@ export interface HermesApprovalView {
   approvalType?: string
   host?: string
   decisionOptions?: Array<'allow_once' | 'allow_session' | 'allow_always' | 'deny' | 'deny_always'>
+  /**
+   * The agent's own wording for a decision whose scope a generic label would
+   * hide (Claude Code's "allow all edits during this session"). Companion
+   * clients show it on that button; clients that predate it ignore the field.
+   */
+  decisionLabels?: Partial<Record<'allow_once' | 'allow_session' | 'allow_always' | 'deny' | 'deny_always', string>>
   reason?: string
   raw?: unknown
 }

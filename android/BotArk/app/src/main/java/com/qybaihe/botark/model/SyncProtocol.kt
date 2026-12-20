@@ -438,7 +438,7 @@ data class PairingPayload(
             val token = params["token"]?.takeIf { it.isNotEmpty() } ?: return null
             val key = params["key"]?.takeIf { it.isNotEmpty() } ?: return null
             val version = params["v"]?.toIntOrNull() ?: 1
-            val name = params["name"]?.takeIf { it.isNotEmpty() } ?: "BotArk Desktop"
+            val name = params["name"]?.takeIf { it.isNotEmpty() } ?: "Link Desktop"
             val fp = params["fp"] ?: ""
             return PairingPayload(version, hosts, port, token, key, name, fp)
         }

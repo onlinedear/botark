@@ -18,12 +18,16 @@ import {
   applyMobileSnapshotPatch,
   buildPairingUri,
   MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY,
+  MOBILE_SYNC_ACP_PLATFORM_CAPABILITY,
   MOBILE_SYNC_ROOM_CREATE_CAPABILITY,
   MOBILE_SYNC_SNAPSHOT_PATCH_CAPABILITY,
-  stripOrcaFromMobileSnapshot,
+  ACP_MOBILE_PLATFORM_IDS,
+  hiddenMobilePlatforms,
+  stripPlatformsFromMobileSnapshot,
   validateMobileRoomCreateInput,
   type DirectHermesCredential,
   type MobileBridgeLiveEvent,
+  type MobilePlatformId,
   type MobileRelayCommand,
   type MobileRoomCreateCommand,
   type MobileRoomCreateResult,
@@ -70,8 +74,26 @@ interface ClientSocket {
    * entries), and never receive live events for Orca bots/accounts.
    */
   supportsOrcaPlatform: boolean
+  /** Advertised `acp-platform-v1`: decodes `'kiro'` / `'claude-code'`; same rules as Orca. */
+  supportsAcpPlatform: boolean
   /** Advertised `room-create-v1`: receives desktop server capabilities in snapshots. */
   supportsRoomCreate: boolean
+}
+
+/** Platform capabilities read from an advertised capability set. */
+function platformCapsFrom(caps: Set<string>): {
+  supportsOrcaPlatform: boolean
+  supportsAcpPlatform: boolean
+} {
+  return {
+    supportsOrcaPlatform: caps.has(MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY),
+    supportsAcpPlatform: caps.has(MOBILE_SYNC_ACP_PLATFORM_CAPABILITY)
+  }
+}
+
+/** Cache/encoding key for a client's platform capabilities. */
+function clientPlatformKind(caps: { supportsOrcaPlatform: boolean; supportsAcpPlatform: boolean }): string {
+  return `${caps.supportsOrcaPlatform ? 'orca' : 'no-orca'}+${caps.supportsAcpPlatform ? 'acp' : 'no-acp'}`
 }
 
 /** Parses a `caps=a,b` query value into a capability set. */
@@ -173,6 +195,37 @@ export function discoverReachableLanHosts(): string[] {
   return scored.length > 0 ? scored.map((s) => s.ip) : ['127.0.0.1']
 }
 
+/** Env var naming public HTTPS relay origins (comma-separated) that forward to this server. */
+export const MOBILE_SYNC_RELAY_ENV = 'LINK_MOBILE_SYNC_RELAY_URL'
+
+/**
+ * Parse relay origins such as `https://link.cn.com`. Only `https:` origins are
+ * accepted: the sync API carries snapshots and device tokens in plain JSON, so
+ * anything crossing the public internet must be TLS. Paths are not supported
+ * because phones build `<origin>/api/mobile/v1/...` URLs.
+ */
+export function parseRelayOrigins(raw: string | undefined): string[] {
+  const out: string[] = []
+  for (const part of (raw || '').split(',')) {
+    const text = part.trim()
+    if (!text) continue
+    try {
+      const u = new URL(text)
+      if (u.protocol !== 'https:' || u.username || u.password) continue
+      if (u.pathname !== '/' || u.search || u.hash) continue
+      if (!out.includes(u.origin)) out.push(u.origin)
+    } catch {
+      /* ignore malformed entries */
+    }
+  }
+  return out
+}
+
+/** LAN hosts first (phones prefer the fastest responder), then configured relays. */
+export function discoverPairingHosts(env: NodeJS.ProcessEnv = process.env): string[] {
+  return [...discoverReachableLanHosts(), ...parseRelayOrigins(env[MOBILE_SYNC_RELAY_ENV])]
+}
+
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   const body = JSON.stringify(payload)
   res.writeHead(status, {
@@ -212,10 +265,11 @@ export class MobileSyncServer {
   private pairExpiresAtMs: number | null = null
   private includeDirectCredentials = true
   private latestSnapshot: MobileWorkspaceSnapshot
-  /** Cached Orca-stripped view of `latestSnapshot`, keyed by its identity. */
-  private legacySnapshotCache:
-    | { source: MobileWorkspaceSnapshot; filtered: MobileWorkspaceSnapshot }
-    | undefined
+  /** Filtered views of `latestSnapshot` per capability combination, keyed by its identity. */
+  private readonly filteredSnapshotCache = new Map<
+    string,
+    { source: MobileWorkspaceSnapshot; filtered: MobileWorkspaceSnapshot }
+  >()
   private syncEpoch: string | undefined
   private syncRevision = 0
   private readonly snapshotJson = new MobileSnapshotJsonEncoder()
@@ -229,7 +283,7 @@ export class MobileSyncServer {
 
   constructor(options: MobileSyncServerOptions = {}) {
     this.options = options
-    this.hostLabel = (options.hostName || hostname() || 'BotArk Desktop').replace(/\.local$/i, '')
+    this.hostLabel = (options.hostName || hostname() || 'Link Desktop').replace(/\.local$/i, '')
     this.appVersion = options.appVersion || '0.8.0'
     this.latestSnapshot = {
       version: 1,
@@ -358,7 +412,7 @@ export class MobileSyncServer {
 
   private async startListening(): Promise<MobileSyncStateView> {
     if (this.server && this.port) {
-      this.hosts = discoverReachableLanHosts()
+      this.hosts = discoverPairingHosts()
       if (!this.pairToken || !this.pairExpiresAtMs || Date.now() > this.pairExpiresAtMs) {
         this.rotatePairingSecretsInternal()
       }
@@ -366,7 +420,7 @@ export class MobileSyncServer {
       return this.getState()
     }
 
-    this.hosts = discoverReachableLanHosts()
+    this.hosts = discoverPairingHosts()
     this.rotatePairingSecretsInternal()
 
     const preferredPort = this.options.defaultPort ?? DEFAULT_PORT
@@ -399,6 +453,7 @@ export class MobileSyncServer {
           void this.connectSocket(ws, device.deviceId, {
             supportsSnapshotPatch: caps.has(MOBILE_SYNC_SNAPSHOT_PATCH_CAPABILITY),
             supportsOrcaPlatform: caps.has(MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY),
+            supportsAcpPlatform: caps.has(MOBILE_SYNC_ACP_PLATFORM_CAPABILITY),
             supportsRoomCreate: caps.has(MOBILE_SYNC_ROOM_CREATE_CAPABILITY)
           })
         })
@@ -479,7 +534,7 @@ export class MobileSyncServer {
   }
 
   rotatePairing(): MobileSyncStateView {
-    this.hosts = discoverReachableLanHosts()
+    this.hosts = discoverPairingHosts()
     this.rotatePairingSecretsInternal()
     this.emitState()
     return this.getState()
@@ -556,22 +611,27 @@ export class MobileSyncServer {
     this.broadcastSnapshot(patch)
   }
 
-  /** Snapshot as a client may see it: Orca stripped unless it advertised `orca-platform-v1`. */
-  private snapshotForClient(supportsOrcaPlatform: boolean): MobileWorkspaceSnapshot {
-    if (supportsOrcaPlatform) return this.latestSnapshot
-    if (this.legacySnapshotCache?.source !== this.latestSnapshot) {
-      this.legacySnapshotCache = {
-        source: this.latestSnapshot,
-        filtered: stripOrcaFromMobileSnapshot(this.latestSnapshot)
-      }
-    }
-    return this.legacySnapshotCache.filtered
+  /**
+   * Snapshot as a client may see it: Orca stripped unless it advertised
+   * `orca-platform-v1`, Kiro CLI / Claude Code unless it advertised `acp-platform-v1`.
+   */
+  private snapshotForClient(caps: {
+    supportsOrcaPlatform: boolean
+    supportsAcpPlatform: boolean
+  }): MobileWorkspaceSnapshot {
+    if (caps.supportsOrcaPlatform && caps.supportsAcpPlatform) return this.latestSnapshot
+    const key = clientPlatformKind(caps)
+    const cached = this.filteredSnapshotCache.get(key)
+    if (cached?.source === this.latestSnapshot) return cached.filtered
+    const filtered = stripPlatformsFromMobileSnapshot(this.latestSnapshot, hiddenMobilePlatforms(caps))
+    this.filteredSnapshotCache.set(key, { source: this.latestSnapshot, filtered })
+    return filtered
   }
 
   /** Full-snapshot frame for one client (revision only for patch-capable clients, as before). */
   private encodeSnapshotForClient(client: ClientSocket): string {
     return this.snapshotJson.encodeSnapshotEvent(
-      this.snapshotForClient(client.supportsOrcaPlatform),
+      this.snapshotForClient(client),
       client.supportsSnapshotPatch ? this.syncRevision : undefined,
       client.supportsRoomCreate ? [MOBILE_SYNC_ROOM_CREATE_CAPABILITY] : undefined
     )
@@ -581,10 +641,10 @@ export class MobileSyncServer {
     const encodedByClientKind = new Map<string, string>()
     for (const [ws, client] of this.sockets) {
       if (!client.ready) continue
-      // Clients without the Orca capability always get a full filtered
-      // snapshot: a patch could reintroduce Orca bots/accounts/messages
-      // their closed platform enum cannot decode.
-      if (client.supportsSnapshotPatch && client.supportsOrcaPlatform && patch) {
+      // Clients missing a platform capability always get a full filtered
+      // snapshot: a patch could reintroduce bots/accounts/messages of a
+      // platform their closed enum cannot decode.
+      if (client.supportsSnapshotPatch && this.patchSafeFor(client) && patch) {
         let patchEncoded = encodedByClientKind.get('patch')
         if (patchEncoded === undefined) {
           patchEncoded = JSON.stringify({ type: 'snapshot_patch', patch })
@@ -592,7 +652,7 @@ export class MobileSyncServer {
         }
         this.sendWs(ws, patchEncoded)
       } else {
-        const kind = `${client.supportsOrcaPlatform ? 'orca' : 'legacy'}:${
+        const kind = `${clientPlatformKind(client)}:${
           client.supportsSnapshotPatch ? 'versioned' : 'plain'
         }:${client.supportsRoomCreate ? 'room-create' : 'base'}`
         let encoded = encodedByClientKind.get(kind)
@@ -605,8 +665,36 @@ export class MobileSyncServer {
     }
   }
 
-  /** True when a live event belongs to an Orca bot/account in the latest snapshot. */
-  private isOrcaLiveEvent(event: MobileBridgeLiveEvent): boolean {
+  /**
+   * Whether a snapshot patch is safe for this client. Orca keeps its original
+   * strict rule (no patches without `orca-platform-v1`). Kiro CLI / Claude Code
+   * only block patches while the workspace actually holds ACP entries, so phones
+   * that predate `acp-platform-v1` keep receiving patches in workspaces without them.
+   */
+  private patchSafeFor(client: ClientSocket): boolean {
+    if (!client.supportsOrcaPlatform) return false
+    if (client.supportsAcpPlatform) return true
+    return !this.snapshotHasAcpEntries()
+  }
+
+  private acpPresenceCache: { source: MobileWorkspaceSnapshot; present: boolean } | undefined
+
+  private snapshotHasAcpEntries(): boolean {
+    const snapshot = this.latestSnapshot
+    if (this.acpPresenceCache?.source === snapshot) return this.acpPresenceCache.present
+    const acp = new Set<MobilePlatformId>(ACP_MOBILE_PLATFORM_IDS)
+    const present =
+      snapshot.bots.some((bot) => acp.has(bot.platformId)) ||
+      Object.values(snapshot.accounts).some((account) => acp.has(account.platformId)) ||
+      (snapshot.rooms ?? []).some((room) =>
+        room.members.some((member) => member.platformId !== undefined && acp.has(member.platformId))
+      )
+    this.acpPresenceCache = { source: snapshot, present }
+    return present
+  }
+
+  /** Platforms of the bots/accounts a live event belongs to, per the latest snapshot. */
+  private liveEventPlatforms(event: MobileBridgeLiveEvent): Set<MobilePlatformId> {
     const botIds: string[] = []
     const accountIds: string[] = []
     switch (event.type) {
@@ -627,38 +715,41 @@ export class MobileSyncServer {
         break
       case 'snapshot':
       case 'snapshot_patch':
-        return false
+        break
     }
-    return (
-      botIds.some(
-        (botId) => this.latestSnapshot.bots.find((bot) => bot.id === botId)?.platformId === 'orca'
-      ) ||
-      accountIds.some((accountId) => this.latestSnapshot.accounts[accountId]?.platformId === 'orca')
-    )
+    const platforms = new Set<MobilePlatformId>()
+    for (const botId of botIds) {
+      const platformId = this.latestSnapshot.bots.find((bot) => bot.id === botId)?.platformId
+      if (platformId) platforms.add(platformId)
+    }
+    for (const accountId of accountIds) {
+      const platformId = this.latestSnapshot.accounts[accountId]?.platformId
+      if (platformId) platforms.add(platformId)
+    }
+    return platforms
   }
 
   broadcastLiveEvent(event: MobileBridgeLiveEvent): void {
     const encodedByKind = new Map<string, string>()
-    const orcaEvent = this.isOrcaLiveEvent(event)
+    const eventPlatforms = this.liveEventPlatforms(event)
     for (const [ws, client] of this.sockets) {
       if (!client.ready) continue
       if (event.type === 'snapshot_patch') {
-        // Same rule as broadcastSnapshot: no patch without both capabilities.
-        if (!client.supportsSnapshotPatch || !client.supportsOrcaPlatform) continue
-      } else if (!client.supportsOrcaPlatform && orcaEvent) {
-        continue
+        // Same rule as broadcastSnapshot: no patch without every capability.
+        if (!client.supportsSnapshotPatch || !this.patchSafeFor(client)) continue
+      } else if (eventPlatforms.size > 0) {
+        const hidden = hiddenMobilePlatforms(client)
+        if ([...eventPlatforms].some((platformId) => hidden.has(platformId))) continue
       }
       if (event.type === 'snapshot') {
-        const kind = `${client.supportsOrcaPlatform ? 'orca' : 'legacy'}:${
+        const kind = `${clientPlatformKind(client)}:${
           client.supportsRoomCreate ? 'room-create' : 'base'
         }`
         let encoded = encodedByKind.get(kind)
         if (encoded === undefined) {
           encoded = JSON.stringify({
             ...event,
-            snapshot: client.supportsOrcaPlatform
-              ? event.snapshot
-              : stripOrcaFromMobileSnapshot(event.snapshot),
+            snapshot: stripPlatformsFromMobileSnapshot(event.snapshot, hiddenMobilePlatforms(client)),
             ...(client.supportsRoomCreate
               ? { capabilities: [MOBILE_SYNC_ROOM_CREATE_CAPABILITY] }
               : {})
@@ -683,6 +774,7 @@ export class MobileSyncServer {
     capabilities: {
       supportsSnapshotPatch?: boolean
       supportsOrcaPlatform?: boolean
+      supportsAcpPlatform?: boolean
       supportsRoomCreate?: boolean
     } = {}
   ): Promise<void> {
@@ -692,6 +784,7 @@ export class MobileSyncServer {
       awaitingPong: false,
       supportsSnapshotPatch: Boolean(capabilities.supportsSnapshotPatch),
       supportsOrcaPlatform: Boolean(capabilities.supportsOrcaPlatform),
+      supportsAcpPlatform: Boolean(capabilities.supportsAcpPlatform),
       supportsRoomCreate: Boolean(capabilities.supportsRoomCreate)
     }
     ws.on('error', () => this.dropSocket(ws))
@@ -723,6 +816,13 @@ export class MobileSyncServer {
             !client.supportsOrcaPlatform
           ) {
             client.supportsOrcaPlatform = true
+            upgraded = true
+          }
+          if (
+            msg.capabilities.includes(MOBILE_SYNC_ACP_PLATFORM_CAPABILITY) &&
+            !client.supportsAcpPlatform
+          ) {
+            client.supportsAcpPlatform = true
             upgraded = true
           }
           if (
@@ -796,7 +896,7 @@ export class MobileSyncServer {
       // No capability handshake on bundle import: strip Orca so older
       // companion builds can still decode the bundle (live sync re-adds it
       // for clients that advertise `orca-platform-v1`).
-      snapshot: this.snapshotForClient(false),
+      snapshot: this.snapshotForClient({ supportsOrcaPlatform: false, supportsAcpPlatform: false }),
       directCredentials
     })
     const ciphertext = encryptAesGcmCombined(innerPayload, transferKey)
@@ -835,11 +935,11 @@ export class MobileSyncServer {
           'Cache-Control': 'no-store'
         })
         res.end(`<!doctype html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>BotArk Mobile Sync</title>
+<title>Link Mobile Sync</title>
 <style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0d1117;color:#f8fafc;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center}
 .card{max-width:360px;background:#161b22;border:1px solid #30363d;border-radius:20px;padding:28px}</style></head><body><div class="card">
-<h2>BotArk Mobile Sync is running</h2>
-<p>To pair a phone, open Mobile Sync in BotArk Desktop settings. Scan the pairing QR code from the BotArk mobile app.</p>
+<h2>Link Mobile Sync is running</h2>
+<p>To pair a phone, open Mobile Sync in Link Desktop settings. Scan the pairing QR code from the Link mobile app.</p>
 </div></body></html>`)
         return
       }
@@ -927,7 +1027,7 @@ export class MobileSyncServer {
           deviceToken,
           hostName: this.hostLabel,
           fp,
-          snapshot: this.snapshotForClient(pairCaps.has(MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY)),
+          snapshot: this.snapshotForClient(platformCapsFrom(pairCaps)),
           ...(pairCaps.has(MOBILE_SYNC_ROOM_CREATE_CAPABILITY)
             ? { capabilities: [MOBILE_SYNC_ROOM_CREATE_CAPABILITY] }
             : {}),
@@ -950,7 +1050,7 @@ export class MobileSyncServer {
           const caps = parseCapabilities(searchParams.get('caps'))
           sendJson(res, 200, {
             ok: true,
-            snapshot: this.snapshotForClient(caps.has(MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY)),
+            snapshot: this.snapshotForClient(platformCapsFrom(caps)),
             ...(caps.has(MOBILE_SYNC_ROOM_CREATE_CAPABILITY)
               ? { capabilities: [MOBILE_SYNC_ROOM_CREATE_CAPABILITY] }
               : {})

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Link app icon, full-bleed square for platforms that apply their own mask (iOS, Android). -->
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F8F6F2"/>
+      <stop offset="1" stop-color="#E6E1D8"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".55"/>
+      <stop offset=".45" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#paper)"/>
+  <!-- Same L as link-icon.svg with a little more margin (iOS masks the square itself; Android renders at 0.92). -->
+  <g style="isolation:isolate" transform="translate(512 512) scale(1.10) translate(-512 -512) translate(20 -24)">
+    <rect x="318" y="236" width="176" height="552" rx="88" fill="#4C78FF" fill-opacity=".92" style="mix-blend-mode:multiply"/>
+    <rect x="318" y="612" width="410" height="176" rx="88" fill="#FF7457" fill-opacity=".9" style="mix-blend-mode:multiply"/>
+  </g>
+  <rect width="1024" height="1024" fill="url(#sheen)"/>
+</svg>

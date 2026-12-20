@@ -343,7 +343,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.qybaihe.botark.ios.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.onlinedear.link.ios.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BotArk.app/BotArk";
@@ -485,9 +485,9 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Resources/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = BotArk;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Scan a QR code from BotArk on your computer to pair this device.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "BotArk uses your local network to connect to your paired computer.";
+				INFOPLIST_KEY_CFBundleDisplayName = Link;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Scan a QR code from Link on your computer to pair this device.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Link uses your local network to connect to your paired computer.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -496,7 +496,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.qybaihe.botark.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = com.onlinedear.link.ios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -510,9 +510,9 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Resources/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = BotArk;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Scan a QR code from BotArk on your computer to pair this device.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "BotArk uses your local network to connect to your paired computer.";
+				INFOPLIST_KEY_CFBundleDisplayName = Link;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Scan a QR code from Link on your computer to pair this device.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Link uses your local network to connect to your paired computer.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -521,7 +521,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.qybaihe.botark.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = com.onlinedear.link.ios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -537,7 +537,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.qybaihe.botark.ios.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.onlinedear.link.ios.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BotArk.app/BotArk";

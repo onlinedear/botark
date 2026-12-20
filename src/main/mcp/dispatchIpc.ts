@@ -98,8 +98,8 @@ async function confirmPublicTunnel(owner: BrowserWindow, agentCount: number): Pr
   const choice = await dialog.showMessageBox(owner, {
     type: 'question',
     message: nativeDisplayCopy(
-      '为 ChatGPT / Dot 开启 BotArk 跨平台调度连接器？',
-      'Enable the BotArk dispatch connector for ChatGPT / Dot?'
+      '为 ChatGPT / Dot 开启 Link 跨平台调度连接器？',
+      'Enable the Link dispatch connector for ChatGPT / Dot?'
     ),
     detail:
       nativeDisplayCopy(
@@ -109,7 +109,7 @@ async function confirmPublicTunnel(owner: BrowserWindow, agentCount: number): Pr
       ) +
       nativeDisplayCopy(
         '• 仅允许访问你在设置中勾选的智能体，每次任务都在全新独立对话中运行\n• 每个请求都必须携带随机 256 位 Bearer Token（本地仅存哈希）\n• 空闲 {0} 分钟后或点击停止、退出应用时自动关闭',
-        '• Only the agents you checked in Settings are reachable; each task runs in a fresh, isolated conversation.\n• Every request requires a random 256-bit Bearer token (only its hash is stored on disk).\n• Closes automatically after {0} minutes of inactivity, when you click Stop, or when BotArk quits.',
+        '• Only the agents you checked in Settings are reachable; each task runs in a fresh, isolated conversation.\n• Every request requires a random 256-bit Bearer token (only its hash is stored on disk).\n• Closes automatically after {0} minutes of inactivity, when you click Stop, or when Link quits.',
         [idleMinutes]
       ),
     buttons: [

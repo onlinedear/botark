@@ -9,6 +9,8 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
     case antigravity = "antigravity"
     case cue = "cue"
     case orca = "orca"
+    case kiro = "kiro"
+    case claudeCode = "claude-code"
 
     public var id: String { rawValue }
 
@@ -22,6 +24,8 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         case .antigravity: return "Antigravity"
         case .cue: return "Cue (Manus)"
         case .orca: return "Orca"
+        case .kiro: return "Kiro CLI"
+        case .claudeCode: return "Claude Code"
         }
     }
 
@@ -35,6 +39,8 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         case .antigravity: return "Antigravity"
         case .cue: return "Cue"
         case .orca: return "Orca"
+        case .kiro: return "Kiro"
+        case .claudeCode: return "Claude"
         }
     }
 
@@ -48,6 +54,8 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         case .antigravity: return "PlatformAntigravity"
         case .cue: return "PlatformCue"
         case .orca: return "PlatformOrca"
+        case .kiro: return "PlatformKiro"
+        case .claudeCode: return "PlatformClaudeCode"
         }
     }
 
@@ -59,6 +67,13 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         self != .orca
     }
 
+    /// Agents that run on the paired computer (Orca, and Kiro CLI / Claude Code
+    /// over ACP). The phone relays messages and approvals to the desktop; they
+    /// are never offered for on-device sign-in.
+    public var isDesktopRelayOnly: Bool {
+        self == .orca || self == .kiro || self == .claudeCode
+    }
+
     public var defaultHomeUrl: String {
         switch self {
         case .antigravity: return "https://antigravity.google.com"
@@ -68,6 +83,8 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         case .hark: return "https://app.hark.com"
         case .cue: return "https://cue.im"
         case .orca: return "https://orca.dev/docs/bots"
+        case .kiro: return "https://kiro.dev"
+        case .claudeCode: return "https://claude.com/product/claude-code"
         case .hermes: return ""
         }
     }
@@ -82,6 +99,7 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         case .cue: return String(localized: "Manus Cue Personal Agent")
         case .hermes: return String(localized: "Open-Source SSE Gateway")
         case .orca: return "Orca Desktop Agent"
+        case .kiro, .claudeCode: return String(localized: "Runs on your computer")
         }
     }
 
@@ -89,9 +107,10 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         self == .hermes ? String(localized: "Direct Connection") : String(localized: "Standalone Sign-In")
     }
 
-    /// Standalone add-bot picker order. Orca is intentionally excluded: it is
-    /// configured on the desktop (via the `orca` CLI) and only synced to the
-    /// phone, so it must not be offered for on-device account creation.
+    /// Standalone add-bot picker order. Desktop-relay platforms (Orca, Kiro CLI,
+    /// Claude Code) are intentionally excluded: they are configured on the
+    /// desktop and only synced to the phone, so they must not be offered for
+    /// on-device account creation.
     public static let pickerOrder: [PlatformId] = [
         .antigravity, .metaMuse, .grok, .dot, .hark, .cue, .hermes
     ]
@@ -313,7 +332,43 @@ public struct SyncedApproval: Codable, Identifiable, Equatable, Sendable {
     public var approvalType: String?
     public var host: String?
     public var decisionOptions: [String]?
+    /// The agent's own wording for a decision (e.g. Claude Code's "allow all
+    /// edits during this session"); older desktops omit it.
+    public var decisionLabels: [String: String]?
     public var reason: String?
+
+    /// One button of a relayed approval.
+    public struct Choice: Identifiable, Equatable, Sendable {
+        public let decision: String
+        public let label: String
+        public var id: String { decision }
+        public var isDeny: Bool { decision.hasPrefix("deny") }
+    }
+
+    /// Buttons for a local ACP agent's request (Kiro CLI, Claude Code), built
+    /// from the decisions that request actually offers. `nil` for every other
+    /// approval, which keeps its fixed Allow / This Session / Deny row.
+    public var acpChoices: [Choice]? {
+        guard approvalType == "acp_permission", let options = decisionOptions, !options.isEmpty else { return nil }
+        let order = ["allow_once", "allow_session", "allow_always", "deny", "deny_always"]
+        return options
+            .filter { order.contains($0) }
+            .sorted { (order.firstIndex(of: $0) ?? 0) < (order.firstIndex(of: $1) ?? 0) }
+            .map { decision in
+                if let custom = decisionLabels?[decision]?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+                    return Choice(decision: decision, label: custom)
+                }
+                let label: String
+                switch decision {
+                case "allow_once": label = String(localized: "Allow")
+                case "allow_session": label = String(localized: "This Session")
+                case "allow_always": label = String(localized: "Always")
+                case "deny_always": label = String(localized: "Always Deny")
+                default: label = String(localized: "Deny")
+                }
+                return Choice(decision: decision, label: label)
+            }
+    }
 
     public init(
         id: String,
@@ -779,7 +834,7 @@ public struct PairingPayload: Equatable, Sendable {
             return nil
         }
         let version = Int(map["v"] ?? "1") ?? 1
-        let name = (map["name"]?.isEmpty == false ? map["name"]! : "BotArk Desktop")
+        let name = (map["name"]?.isEmpty == false ? map["name"]! : "Link Desktop")
         let fp = map["fp"] ?? ""
         return PairingPayload(
             version: version,

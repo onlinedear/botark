@@ -10,6 +10,8 @@ export type MobilePlatformId =
   | 'cue'
   | 'ds-bot'
   | 'orca'
+  | 'kiro'
+  | 'claude-code'
 export type MobileConnectionStatus = 'online' | 'busy' | 'attention' | 'offline' | 'error'
 
 export const MOBILE_SYNC_CHANNELS = {
@@ -174,6 +176,13 @@ export const MOBILE_SYNC_SNAPSHOT_PATCH_CAPABILITY = 'snapshot-patch-v1' as cons
 export const MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY = 'orca-platform-v1' as const
 
 /**
+ * Same contract as the Orca capability, for the local ACP agents (Kiro CLI,
+ * Claude Code). They run on the desktop; the phone only relays messages and
+ * approval decisions, so they appear only in paired (not standalone) mode.
+ */
+export const MOBILE_SYNC_ACP_PLATFORM_CAPABILITY = 'acp-platform-v1' as const
+
+/**
  * Advertised by companion builds that can create collaboration rooms on the
  * desktop (`POST /api/mobile/v1/rooms`). The desktop echoes its supported
  * server capabilities (`capabilities: ['room-create-v1']`) only to clients
@@ -191,57 +200,78 @@ export const MOBILE_ROOM_TITLE_MAX_CHARS = 120
 export const MOBILE_ROOM_GOAL_MAX_CHARS = 8_000
 
 /**
- * Returns a snapshot with every Orca entry removed, for companion clients
- * that have not advertised `MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY`: Orca bots
- * and accounts are dropped, messages/approvals belonging to them are dropped,
- * a selected Orca bot becomes `null`, and room members lose their
- * `platformId: 'orca'` (the member itself stays). Pure; returns the input
- * unchanged (same reference) when it contains no Orca entries, and otherwise
- * reuses untouched sections/message tails/rooms by reference.
+ * Platforms a companion client may only receive after advertising a
+ * capability: its PlatformId enum is closed, so an unknown platform would make
+ * the whole snapshot fail to decode.
  */
-export function stripOrcaFromMobileSnapshot(
-  snapshot: MobileWorkspaceSnapshot
+export const ACP_MOBILE_PLATFORM_IDS: readonly MobilePlatformId[] = ['kiro', 'claude-code']
+
+/** Platforms to withhold from a client, given the capabilities it advertised. */
+export function hiddenMobilePlatforms(caps: {
+  supportsOrcaPlatform: boolean
+  supportsAcpPlatform: boolean
+}): ReadonlySet<MobilePlatformId> {
+  const hidden = new Set<MobilePlatformId>()
+  if (!caps.supportsOrcaPlatform) hidden.add('orca')
+  if (!caps.supportsAcpPlatform) for (const id of ACP_MOBILE_PLATFORM_IDS) hidden.add(id)
+  return hidden
+}
+
+/**
+ * Returns a snapshot with every entry of the `hidden` platforms removed:
+ * their bots and accounts are dropped, messages/approvals belonging to them
+ * are dropped, a selected hidden bot becomes `null`, and room members lose
+ * their `platformId` (the member itself stays). Pure; returns the input
+ * unchanged (same reference) when nothing matches, and otherwise reuses
+ * untouched sections/message tails/rooms by reference.
+ */
+export function stripPlatformsFromMobileSnapshot(
+  snapshot: MobileWorkspaceSnapshot,
+  hidden: ReadonlySet<MobilePlatformId>
 ): MobileWorkspaceSnapshot {
-  const orcaBotIds = new Set<string>()
+  if (hidden.size === 0) return snapshot
+  const isHidden = (platformId: MobilePlatformId | undefined) =>
+    platformId !== undefined && hidden.has(platformId)
+  const hiddenBotIds = new Set<string>()
   for (const bot of snapshot.bots) {
-    if (bot.platformId === 'orca') orcaBotIds.add(bot.id)
+    if (isHidden(bot.platformId)) hiddenBotIds.add(bot.id)
   }
-  const orcaAccountIds = new Set<string>()
+  const hiddenAccountIds = new Set<string>()
   for (const account of Object.values(snapshot.accounts)) {
-    if (account.platformId === 'orca') orcaAccountIds.add(account.id)
+    if (isHidden(account.platformId)) hiddenAccountIds.add(account.id)
   }
-  const hasOrcaRoomMember = (snapshot.rooms ?? []).some((room) =>
-    room.members.some((member) => member.platformId === 'orca')
+  const hasHiddenRoomMember = (snapshot.rooms ?? []).some((room) =>
+    room.members.some((member) => isHidden(member.platformId))
   )
-  if (orcaBotIds.size === 0 && orcaAccountIds.size === 0 && !hasOrcaRoomMember) {
+  if (hiddenBotIds.size === 0 && hiddenAccountIds.size === 0 && !hasHiddenRoomMember) {
     return snapshot
   }
 
   const accounts: Record<string, MobileSyncedAccount> = {}
   for (const [id, account] of Object.entries(snapshot.accounts)) {
-    if (!orcaAccountIds.has(id)) accounts[id] = account
+    if (!hiddenAccountIds.has(id)) accounts[id] = account
   }
 
   const messages: Record<string, MobileSyncedMessage[]> = {}
   for (const [botId, list] of Object.entries(snapshot.messages)) {
-    if (!orcaBotIds.has(botId)) messages[botId] = list
+    if (!hiddenBotIds.has(botId)) messages[botId] = list
   }
 
   let approvals = snapshot.approvals
-  if (Object.keys(approvals).some((accountId) => orcaAccountIds.has(accountId))) {
+  if (Object.keys(approvals).some((accountId) => hiddenAccountIds.has(accountId))) {
     approvals = Object.fromEntries(
-      Object.entries(approvals).filter(([accountId]) => !orcaAccountIds.has(accountId))
+      Object.entries(approvals).filter(([accountId]) => !hiddenAccountIds.has(accountId))
     )
   }
 
   let rooms = snapshot.rooms
-  if (rooms && hasOrcaRoomMember) {
+  if (rooms && hasHiddenRoomMember) {
     rooms = rooms.map((room) => {
-      if (!room.members.some((member) => member.platformId === 'orca')) return room
+      if (!room.members.some((member) => isHidden(member.platformId))) return room
       return {
         ...room,
         members: room.members.map((member) => {
-          if (member.platformId !== 'orca') return member
+          if (!isHidden(member.platformId)) return member
           const { platformId: _omitted, ...rest } = member
           return rest
         })
@@ -254,16 +284,23 @@ export function stripOrcaFromMobileSnapshot(
     updatedAtMs: snapshot.updatedAtMs,
     hostName: snapshot.hostName,
     selectedBotId:
-      snapshot.selectedBotId && orcaBotIds.has(snapshot.selectedBotId)
+      snapshot.selectedBotId && hiddenBotIds.has(snapshot.selectedBotId)
         ? null
         : snapshot.selectedBotId,
     groups: snapshot.groups,
-    bots: snapshot.bots.filter((bot) => !orcaBotIds.has(bot.id)),
+    bots: snapshot.bots.filter((bot) => !hiddenBotIds.has(bot.id)),
     accounts,
     messages,
     approvals,
     ...(rooms !== undefined ? { rooms } : {})
   }
+}
+
+/** Orca-only form, for clients that advertise nothing (offline bundles, older builds). */
+export function stripOrcaFromMobileSnapshot(
+  snapshot: MobileWorkspaceSnapshot
+): MobileWorkspaceSnapshot {
+  return stripPlatformsFromMobileSnapshot(snapshot, new Set<MobilePlatformId>(['orca']))
 }
 
 export type MobileSyncedRoomPatch =
@@ -777,7 +814,7 @@ export function parsePairingUri(raw: string): PairingUriParts | null {
     const port = Number.parseInt(u.searchParams.get('port') || '0', 10)
     const token = (u.searchParams.get('token') || '').trim()
     const key = (u.searchParams.get('key') || '').trim()
-    const name = (u.searchParams.get('name') || 'BotArk Desktop').trim()
+    const name = (u.searchParams.get('name') || 'Link Desktop').trim()
     const fp = (u.searchParams.get('fp') || '').trim()
     if (!hosts.length || !Number.isFinite(port) || port <= 0 || port > 65535 || !token || !key) {
       return null

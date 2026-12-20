@@ -68,7 +68,7 @@ struct BotListView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
 
-                Text("BotArk")
+                Text("Link")
                     .font(ArkFont.bold(19))
                     .tracking(-0.4)
                     .foregroundStyle(.primary)

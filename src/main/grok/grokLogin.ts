@@ -341,7 +341,7 @@ export async function openGrokLoginWindow(
             .executeJavaScript(
               buildGoogleFallbackBannerScript({
                 title: nativeDisplayCopy("已自动切换至系统默认浏览器完成 Google 授权", "Google sign-in opened in your default browser."),
-                detail: nativeDisplayCopy("请在系统浏览器中完成登录并确认授权，完成后 BotArk 将自动同步账号与 Bot。", "Finish signing in and confirm access in your browser. BotArk will then sync your account and bots.")
+                detail: nativeDisplayCopy("请在系统浏览器中完成登录并确认授权，完成后 Link 将自动同步账号与 Bot。", "Finish signing in and confirm access in your browser. Link will then sync your account and bots.")
               }),
               true
             )

@@ -243,7 +243,7 @@ fun RoomsScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "在电脑端 BotArk 创建协作群或开启「管理员调度」，扫码配对后即可在这里查看成员、任务进度并接续讨论。",
+                        text = "在电脑端 Link 创建协作群或开启「管理员调度」，扫码配对后即可在这里查看成员、任务进度并接续讨论。",
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                         fontFamily = ArkSansFamily,
@@ -1221,7 +1221,7 @@ fun CreateRoomSheet(
 
                 if (eligibleBots.isEmpty()) {
                     Text(
-                        text = "暂无可用成员，请先在电脑端 BotArk 连接至少两个智能体（Orca Bot 暂仅支持单聊）。",
+                        text = "暂无可用成员，请先在电脑端 Link 连接至少两个智能体（Orca Bot 暂仅支持单聊）。",
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
                         fontFamily = ArkSansFamily,

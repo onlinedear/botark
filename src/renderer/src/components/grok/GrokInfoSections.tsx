@@ -380,7 +380,7 @@ function GrokAgentsAndRoomsInspector({
       await callGrok(accountId, 'CreateGrokBotRoom', {
         agent_id: roomId,
         name: roomName.trim(),
-        description: 'BotArk Group Room',
+        description: 'Link Group Room',
         member_agent_ids: roomMemberIds,
         human_member_user_ids: []
       })

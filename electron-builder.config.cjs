@@ -28,8 +28,9 @@ const macArchs = cliArgs.has('--arm64')
 
 /** @type {import('electron-builder').Configuration} */
 module.exports = {
-  appId: 'com.qybaihe.botark',
-  productName: 'BotArk',
+  // Own bundle id: Link installs next to the original BotArk and keeps its own data.
+  appId: 'com.onlinedear.link',
+  productName: 'Link',
   copyright: 'Copyright © 2026 BotArk contributors',
   directories: {
     output: 'release',
@@ -105,7 +106,8 @@ module.exports = {
   publish: [
     {
       provider: 'github',
-      owner: 'qybaihe',
+      // Link's own releases; the original repo's would "update" Link back to BotArk.
+      owner: 'onlinedear',
       repo: 'botark',
       // CI creates the draft first and every platform job uploads into it,
       // then one final step publishes. No job ever creates the release, so

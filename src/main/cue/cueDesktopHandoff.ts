@@ -92,7 +92,7 @@ export function findCueCallbackArg(argv: readonly string[] | undefined): string 
 }
 
 function ensureProtocolRegistered(): void {
-  const message = '无法注册 Cue 浏览器登录回调，请在 BotArk 登录窗口中完成登录'
+  const message = '无法注册 Cue 浏览器登录回调，请在 Link 登录窗口中完成登录'
   try {
     if (app.isDefaultProtocolClient?.(CUE_DESKTOP_SCHEME)) return
     const registered = process.defaultApp && process.argv[1]

@@ -173,7 +173,7 @@ export function MobileSyncSettingsPanel() {
             <>
               <img
                 src={qrDataUrl}
-                alt={desktopCopy("BotArk 移动端配对二维码", "BotArk mobile pairing QR code")}
+                alt={desktopCopy("Link 移动端配对二维码", "Link mobile pairing QR code")}
                 className="size-[208px] rounded-xl bg-white p-1.5 shadow-sm"
               />
               <div className="mt-2.5 flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 font-mono text-[11px] text-ink">
@@ -213,7 +213,7 @@ export function MobileSyncSettingsPanel() {
             {/* Concise 3-step capsule strip */}
             <div className="grid grid-cols-3 gap-2">
               {[
-                ['01', desktopCopy("打开 iOS / Android 端", "Open BotArk on iOS or Android")],
+                ['01', desktopCopy("打开 iOS / Android 端", "Open Link on iOS or Android")],
                 ['02', desktopCopy("扫描一次性配对码", "Scan the one-time pairing code")],
                 ['03', desktopCopy("实时同步会话与审批", "Sync conversations and approvals in real time")]
               ].map(([step, label]) => (

@@ -834,8 +834,8 @@ function McpScopeSettings({
         </Button>}>
         <div className="flex flex-col gap-3">
           <p className="text-[13px] text-ink-secondary">{L(
-            '支持本机端口（如 8797）或远程 DS Bot MCP 地址（如 https://ds-bot.example.com/mcp 或 192.168.1.10:8797）。在 DS Bot 的「设置 → MCP 访问」创建 BotArk 客户端并填入令牌即可接入；远程连接建议走 HTTPS / Tailscale / SSH 隧道。',
-            'Enter a local port (e.g. 8797) or a remote DS Bot MCP URL (e.g. https://ds-bot.example.com/mcp or 192.168.1.10:8797). Create a BotArk client in DS Bot MCP settings and paste its token; prefer HTTPS, Tailscale, or an SSH tunnel for remote access.'
+            '支持本机端口（如 8797）或远程 DS Bot MCP 地址（如 https://ds-bot.example.com/mcp 或 192.168.1.10:8797）。在 DS Bot 的「设置 → MCP 访问」创建 Link 客户端并填入令牌即可接入；远程连接建议走 HTTPS / Tailscale / SSH 隧道。',
+            'Enter a local port (e.g. 8797) or a remote DS Bot MCP URL (e.g. https://ds-bot.example.com/mcp or 192.168.1.10:8797). Create a Link client in DS Bot MCP settings and paste its token; prefer HTTPS, Tailscale, or an SSH tunnel for remote access.'
           )}</p>
           <Field htmlFor="ds-bot-endpoint" label={L('服务地址或本机端口', 'Endpoint URL or local port')}>
             <TextInput

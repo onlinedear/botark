@@ -3,6 +3,7 @@ import {
   clearFailedMediaForAccount,
   createMobileSnapshotBuilder,
   isDesktopOnlyMobilePlatform,
+  toMobileApproval,
   resolveMediaForMobile
 } from './mobileSnapshotBuilder'
 import { adapterRegistry } from '@adapters/registry'
@@ -319,20 +320,7 @@ export function startMobileSyncBridge(): () => void {
         })
         break
       case 'approvals':
-        publishApprovals(
-          event.accountId,
-          event.pending.map((a) => ({
-            id: a.id,
-            status: a.status,
-            title: a.title,
-            detail: a.detail,
-            approvalType: a.approvalType,
-            host: a.host,
-            decisionOptions: a.decisionOptions,
-            reason: a.reason,
-            raw: a.raw
-          }))
-        )
+        publishApprovals(event.accountId, event.pending.map(toMobileApproval))
         break
     }
   }
@@ -385,7 +373,10 @@ export function startMobileSyncBridge(): () => void {
             const refreshed = await adapter.listApprovals?.(cmd.accountId).catch(() => undefined)
             // A live update may have arrived while the refresh was in flight.
             if (latestApprovals[cmd.accountId] !== current) return
-            publishApprovals(cmd.accountId, refreshed ?? (current ?? []).filter((a) => a.id !== cmd.approvalId))
+            publishApprovals(
+              cmd.accountId,
+              refreshed ? refreshed.map(toMobileApproval) : (current ?? []).filter((a) => a.id !== cmd.approvalId)
+            )
           })
           .catch(() => {
             const current = latestApprovals[cmd.accountId]

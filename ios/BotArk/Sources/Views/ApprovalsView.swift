@@ -77,12 +77,19 @@ struct ApprovalsView: View {
                     .background(ArkTheme.subtleFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
-            HStack(spacing: 7) {
-                pillButton(String(localized: "Allow"), fill: ArkTheme.ink, fg: ArkTheme.onInk) { decide(item, decision: "allow_once") }
-                pillButton(String(localized: "This Session"), fill: ArkTheme.subtleFill, fg: .primary) { decide(item, decision: "allow_session") }
-                pillButton(String(localized: "Always"), fill: ArkTheme.subtleFill, fg: .primary) { decide(item, decision: "allow_always") }
-                Spacer()
-                pillButton(String(localized: "Deny"), fill: ArkTheme.rose.opacity(0.10), fg: ArkTheme.rose) { decide(item, decision: "deny") }
+            if let choices = item.approval.acpChoices {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 7) { acpButtons(item, choices) }
+                    VStack(alignment: .leading, spacing: 7) { acpButtons(item, choices) }
+                }
+            } else {
+                HStack(spacing: 7) {
+                    pillButton(String(localized: "Allow"), fill: ArkTheme.ink, fg: ArkTheme.onInk) { decide(item, decision: "allow_once") }
+                    pillButton(String(localized: "This Session"), fill: ArkTheme.subtleFill, fg: .primary) { decide(item, decision: "allow_session") }
+                    pillButton(String(localized: "Always"), fill: ArkTheme.subtleFill, fg: .primary) { decide(item, decision: "allow_always") }
+                    Spacer()
+                    pillButton(String(localized: "Deny"), fill: ArkTheme.rose.opacity(0.10), fg: ArkTheme.rose) { decide(item, decision: "deny") }
+                }
             }
         }
         .padding(14)
@@ -92,6 +99,19 @@ struct ApprovalsView: View {
                 .strokeBorder(ArkTheme.hairline, lineWidth: 0.8)
         )
         .shadow(color: ArkTheme.cardShadow, radius: 10, y: 4)
+    }
+
+    @ViewBuilder
+    private func acpButtons(_ item: PendingApprovalItem, _ choices: [SyncedApproval.Choice]) -> some View {
+        ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
+            if choice.isDeny {
+                pillButton(choice.label, fill: ArkTheme.rose.opacity(0.10), fg: ArkTheme.rose) { decide(item, decision: choice.decision) }
+            } else if index == 0 {
+                pillButton(choice.label, fill: ArkTheme.ink, fg: ArkTheme.onInk) { decide(item, decision: choice.decision) }
+            } else {
+                pillButton(choice.label, fill: ArkTheme.subtleFill, fg: .primary) { decide(item, decision: choice.decision) }
+            }
+        }
     }
 
     private func pillButton(_ label: String, fill: Color, fg: Color, action: @escaping () -> Void) -> some View {

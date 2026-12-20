@@ -1,8 +1,9 @@
 {
   "name": "botark",
+  "productName": "Link",
   "version": "0.22.0",
   "private": false,
-  "description": "BotArk — all your personal AI agents in one native desktop workspace",
+  "description": "Link — all your personal AI agents in one native desktop workspace (fork of BotArk)",
   "main": "./out/main/index.js",
   "author": "qybaihe",
   "license": "MIT",

@@ -7,6 +7,9 @@ import {
   MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY,
   MOBILE_SYNC_ROOM_CREATE_CAPABILITY,
   stripOrcaFromMobileSnapshot,
+  stripPlatformsFromMobileSnapshot,
+  hiddenMobilePlatforms,
+  MOBILE_SYNC_ACP_PLATFORM_CAPABILITY,
   validateMobileRoomCreateInput,
   type MobileWorkspaceSnapshot,
   type MobileWorkspaceSnapshotPatch
@@ -302,6 +305,61 @@ describe('stripOrcaFromMobileSnapshot', () => {
     expect(filtered.selectedBotId).toBe('bot_1')
     expect(filtered.rooms).toBeUndefined()
     expect('rooms' in filtered).toBe(false)
+  })
+})
+
+describe('ACP platform gating (Kiro CLI, Claude Code)', () => {
+  function acpSnapshot(): MobileWorkspaceSnapshot {
+    const base = baseSnapshot()
+    return {
+      ...base,
+      selectedBotId: 'bot_kiro',
+      bots: [
+        ...base.bots,
+        { id: 'bot_kiro', platformId: 'kiro', name: 'Kiro', groupId: 'g1', activeAccountId: 'acc_kiro', lastActivityAt: 40 },
+        { id: 'bot_orca', platformId: 'orca', name: 'Orcy', groupId: 'g1', activeAccountId: 'acc_orca', lastActivityAt: 30 }
+      ],
+      accounts: {
+        ...base.accounts,
+        acc_kiro: { id: 'acc_kiro', platformId: 'kiro', displayName: 'Kiro CLI', handle: '~', status: 'online' },
+        acc_orca: { id: 'acc_orca', platformId: 'orca', displayName: 'Orcy', handle: 'local', status: 'online' }
+      },
+      messages: {
+        ...base.messages,
+        bot_kiro: [{ id: 'k1', botId: 'bot_kiro', accountId: 'acc_kiro', role: 'bot', text: 'hi', createdAt: 4 }]
+      },
+      approvals: { acc_kiro: [{ id: 'ap_k', status: 'pending', title: 'Run ls' }] }
+    }
+  }
+
+  it('advertises the acp-platform-v1 capability name', () => {
+    expect(MOBILE_SYNC_ACP_PLATFORM_CAPABILITY).toBe('acp-platform-v1')
+  })
+
+  it('hides each platform group only when its capability is missing', () => {
+    expect([...hiddenMobilePlatforms({ supportsOrcaPlatform: true, supportsAcpPlatform: true })]).toEqual([])
+    expect([...hiddenMobilePlatforms({ supportsOrcaPlatform: true, supportsAcpPlatform: false })]).toEqual(['kiro', 'claude-code'])
+    expect([...hiddenMobilePlatforms({ supportsOrcaPlatform: false, supportsAcpPlatform: true })]).toEqual(['orca'])
+  })
+
+  it('strips ACP entries for an orca-only client but keeps orca', () => {
+    const filtered = stripPlatformsFromMobileSnapshot(
+      acpSnapshot(),
+      hiddenMobilePlatforms({ supportsOrcaPlatform: true, supportsAcpPlatform: false })
+    )
+    expect(filtered.bots.map((bot) => bot.id)).toEqual(['bot_1', 'bot_2', 'bot_orca'])
+    expect(Object.keys(filtered.accounts)).toEqual(['acc_1', 'acc_2', 'acc_orca'])
+    expect(filtered.messages['bot_kiro']).toBeUndefined()
+    expect(filtered.approvals['acc_kiro']).toBeUndefined()
+    expect(filtered.selectedBotId).toBeNull()
+  })
+
+  it('keeps ACP entries for a client that negotiated acp-platform-v1, and the legacy orca strip leaves them', () => {
+    const snapshot = acpSnapshot()
+    expect(
+      stripPlatformsFromMobileSnapshot(snapshot, hiddenMobilePlatforms({ supportsOrcaPlatform: true, supportsAcpPlatform: true }))
+    ).toBe(snapshot)
+    expect(stripOrcaFromMobileSnapshot(snapshot).bots.map((bot) => bot.id)).toContain('bot_kiro')
   })
 })
 

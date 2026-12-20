@@ -417,7 +417,7 @@ async function runPortalTool(
   args: Record<string, unknown>
 ): Promise<string> {
   const owner = currentOwner?.()
-  if (!owner) return 'error: BotArk window is not available'
+  if (!owner) return 'error: Link window is not available'
   if (name === 'write' || name === 'patch') {
     const targetPath = typeof args['path'] === 'string' ? args['path'] : ''
     const byteLen = typeof args['text'] === 'string' ? Buffer.byteLength(args['text'], 'utf-8') : 0

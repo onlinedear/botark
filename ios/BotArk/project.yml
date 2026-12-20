@@ -1,6 +1,6 @@
 name: BotArk
 options:
-  bundleIdPrefix: com.qybaihe
+  bundleIdPrefix: com.onlinedear
   deploymentTarget:
     iOS: "17.0"
   xcodeVersion: "16.0"
@@ -25,13 +25,13 @@ targets:
       - path: Resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.qybaihe.botark.ios
+        PRODUCT_BUNDLE_IDENTIFIER: com.onlinedear.link.ios
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: BotArk
-        INFOPLIST_KEY_NSCameraUsageDescription: "Scan a QR code from BotArk on your computer to pair this device."
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "BotArk uses your local network to connect to your paired computer."
+        INFOPLIST_KEY_CFBundleDisplayName: Link
+        INFOPLIST_KEY_NSCameraUsageDescription: "Scan a QR code from Link on your computer to pair this device."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Link uses your local network to connect to your paired computer."
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
@@ -39,17 +39,17 @@ targets:
     info:
       path: Resources/Info.plist
       properties:
-        CFBundleDisplayName: BotArk
+        CFBundleDisplayName: Link
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        NSCameraUsageDescription: "Scan a QR code from BotArk on your computer to pair this device."
-        NSLocalNetworkUsageDescription: "BotArk uses your local network to connect to your paired computer."
+        NSCameraUsageDescription: "Scan a QR code from Link on your computer to pair this device."
+        NSLocalNetworkUsageDescription: "Link uses your local network to connect to your paired computer."
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoads: true
         CFBundleURLTypes:
           - CFBundleTypeRole: Editor
-            CFBundleURLName: com.qybaihe.botark.pair
+            CFBundleURLName: com.onlinedear.link.pair
             CFBundleURLSchemes:
               - botark
         UIApplicationSceneManifest:
@@ -76,5 +76,5 @@ targets:
       - target: BotArk
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.qybaihe.botark.ios.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.onlinedear.link.ios.tests
         GENERATE_INFOPLIST_FILE: YES

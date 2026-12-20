@@ -791,11 +791,20 @@ struct InlineApprovalCard: View {
                     .lineLimit(2)
             }
 
-            HStack(spacing: 7) {
-                actionPill(title: String(localized: "Allow"), style: .primary) { onDecide("allow_once") }
-                actionPill(title: String(localized: "This Session"), style: .secondary) { onDecide("allow_session") }
-                Spacer()
-                actionPill(title: String(localized: "Deny"), style: .destructive) { onDecide("deny") }
+            if let choices = item.approval.acpChoices {
+                // Kiro CLI / Claude Code: only what this request offers, wrapped
+                // when an agent-worded label does not fit on one row.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 7) { acpPills(choices) }
+                    VStack(alignment: .leading, spacing: 7) { acpPills(choices) }
+                }
+            } else {
+                HStack(spacing: 7) {
+                    actionPill(title: String(localized: "Allow"), style: .primary) { onDecide("allow_once") }
+                    actionPill(title: String(localized: "This Session"), style: .secondary) { onDecide("allow_session") }
+                    Spacer()
+                    actionPill(title: String(localized: "Deny"), style: .destructive) { onDecide("deny") }
+                }
             }
         }
         .padding(12)
@@ -805,6 +814,16 @@ struct InlineApprovalCard: View {
                 .strokeBorder(ArkTheme.amber.opacity(0.45), lineWidth: 1)
         )
         .shadow(color: ArkTheme.amber.opacity(0.08), radius: 10, y: 4)
+    }
+
+    @ViewBuilder
+    private func acpPills(_ choices: [SyncedApproval.Choice]) -> some View {
+        ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
+            actionPill(
+                title: choice.label,
+                style: choice.isDeny ? .destructive : (index == 0 ? .primary : .secondary)
+            ) { onDecide(choice.decision) }
+        }
     }
 
     private enum PillStyle { case primary, secondary, destructive }

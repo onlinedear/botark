@@ -158,7 +158,7 @@ struct QRScannerSheet: View {
 
             VStack {
                 Spacer()
-                Text(String(localized: "Point the camera at the BotArk desktop pairing code"))
+                Text(String(localized: "Point the camera at the Link desktop pairing code"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12)

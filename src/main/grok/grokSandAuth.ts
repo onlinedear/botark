@@ -955,7 +955,7 @@ export async function runSandLogin(
         if (typeof openExternal === 'function') {
           void openExternal(url)
         }
-        opts.onNeedsInput?.(nativeDisplayCopy("已自动在系统浏览器打开授权页，请完成登录后返回…", "Sign-in opened in your browser. Finish signing in there, then return to BotArk…"))
+        opts.onNeedsInput?.(nativeDisplayCopy("已自动在系统浏览器打开授权页，请完成登录后返回…", "Sign-in opened in your browser. Finish signing in there, then return to Link…"))
         if (childWin && !childWin.isDestroyed()) {
           try {
             childWin.close()
@@ -968,7 +968,7 @@ export async function runSandLogin(
             .executeJavaScript(
               buildGoogleFallbackBannerScript({
                 title: nativeDisplayCopy("已自动切换至系统默认浏览器完成 Google 授权", "Google sign-in opened in your default browser."),
-                detail: nativeDisplayCopy("请在系统浏览器中完成登录并确认授权，完成后 BotArk 将自动完成同步。", "Finish signing in and confirm access in your browser. BotArk will sync automatically.")
+                detail: nativeDisplayCopy("请在系统浏览器中完成登录并确认授权，完成后 Link 将自动完成同步。", "Finish signing in and confirm access in your browser. Link will sync automatically.")
               }),
               true
             )

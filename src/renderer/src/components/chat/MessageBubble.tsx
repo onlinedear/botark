@@ -183,7 +183,7 @@ function RichWidgets({
                   </li>
                 ))}
               </ul>
-              <p className="mt-1.5 text-[11px] text-ink-muted">{t('Read-only — checkout not available in BotArk')}</p>
+              <p className="mt-1.5 text-[11px] text-ink-muted">{t('Read-only — checkout not available in Link')}</p>
             </li>
           )
         }
@@ -209,7 +209,7 @@ function RichWidgets({
                   {t('Subtotal')}: {w.subtotal}
                 </p>
               ) : null}
-              <p className="mt-1 text-[11px] text-ink-muted">{t('Read-only — checkout not available in BotArk')}</p>
+              <p className="mt-1 text-[11px] text-ink-muted">{t('Read-only — checkout not available in Link')}</p>
             </li>
           )
         }
@@ -273,7 +273,7 @@ function RichWidgets({
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 text-[11px] text-ink-muted">{t('Read-only — checkout not available in BotArk')}</p>
+              <p className="mt-1 text-[11px] text-ink-muted">{t('Read-only — checkout not available in Link')}</p>
             </li>
           )
         }
@@ -1182,12 +1182,12 @@ export const MessageBubble = memo(function MessageBubble({
           {/安全卡片|安全存储|密码/.test(message.text || '') ? (
             <>
               <ArkShieldVaultSvg className="size-3.5 text-accent-600" />
-              <span>{desktopCopy("在应用内打开安全卡片 / 原生页", "Open the secure form or native page in BotArk")}</span>
+              <span>{desktopCopy("在应用内打开安全卡片 / 原生页", "Open the secure form or native page in Link")}</span>
             </>
           ) : (
             <>
               <Globe className="size-3.5 text-accent-600" />
-              <span>{desktopCopy("在应用内查看实时云浏览器", "View the cloud browser in BotArk")}</span>
+              <span>{desktopCopy("在应用内查看实时云浏览器", "View the cloud browser in Link")}</span>
             </>
           )}
         </button>

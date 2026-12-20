@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Link · 把你的 AI Agent 连在一起</title>
+  <meta name="description" content="Link 是一个本地优先的桌面客户端：把 Grok、Gemini、Kiro CLI、Claude Code 等十几家 AI Agent 收进一个窗口，并让它们在群聊里接力协作。零服务器，凭证只存在你的电脑上。" />
+  <meta name="theme-color" content="#F6F3EE" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121316" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Link · 把你的 AI Agent 连在一起" />
+  <meta property="og:description" content="一个窗口管住所有 Agent，让它们在群聊里转交、提问、分待办、给出定稿。本地优先，零遥测。" />
+  <meta property="og:url" content="https://link.cn.com/" />
+  <meta property="og:image" content="https://link.cn.com/assets/og-cover.jpg" />
+  <link rel="canonical" href="https://link.cn.com/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="/assets/link-icon.svg" />
+  <link rel="apple-touch-icon" href="/assets/link-icon-1024.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="nav" id="top">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="Link 首页">
+        <img src="/assets/link-icon.svg" alt="" width="30" height="30" />
+        <span>Link</span>
+      </a>
+      <nav class="nav-links" aria-label="页面导航">
+        <a href="#agents">Agent</a>
+        <a href="#rooms">群聊协作</a>
+        <a href="#privacy">隐私</a>
+        <a href="#download">下载</a>
+      </nav>
+      <a class="btn btn-ghost btn-sm" href="https://github.com/onlinedear/botark" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow reveal">桌面客户端 · macOS / Windows</p>
+        <h1 class="reveal">把你的 AI Agent<br />连在一起。</h1>
+        <p class="lede reveal">
+          Grok、Gemini、Kiro CLI、Claude Code……每家都有自己的窗口和账号。
+          Link 把它们收进同一个工作台，还能拉进一个群里，让它们互相转交、向你提问、分好待办，最后交出一份定稿。
+        </p>
+        <div class="cta reveal">
+          <a class="btn btn-primary" href="#download">下载 Link</a>
+          <a class="btn btn-ghost" href="#rooms">看看群聊怎么协作</a>
+        </div>
+        <figure class="shot reveal">
+          <div class="shot-frame">
+            <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <picture>
+              <source type="image/webp" srcset="/assets/app-room.webp 1360w, /assets/app-room@2x.webp 2720w" sizes="(max-width: 1180px) 100vw, 1120px" />
+              <img src="/assets/app-room.jpg" width="1360" height="860" fetchpriority="high" alt="Link 的群聊界面：Kiro CLI 拆分待办并转交给 Claude Code，Claude Code 向用户提问开业日期，最后给出共识定稿" />
+            </picture>
+          </div>
+          <figcaption>真实界面截图：Kiro CLI 拆好待办交给 Claude Code，Claude Code 问你选哪天开业，你点一下，它给出定稿。</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="agents">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">01 · Agent</p>
+          <h2>十二家 Agent，一个窗口。</h2>
+          <p>网页上的 Agent 用你自己的账号登录；装在本机的编程 CLI 通过开放协议 ACP 接入。每个账号各自隔离，互不串号。</p>
+        </div>
+        <ul class="agents reveal" role="list">
+          <li><img src="/assets/agents/kiro.svg" alt="" width="44" height="44" loading="lazy" /><span>Kiro CLI</span><em>本机 CLI</em></li>
+          <li><span class="bare"><img src="/assets/agents/claude-code.svg" alt="" width="44" height="44" loading="lazy" /></span><span>Claude Code</span><em>本机 CLI</em></li>
+          <li><img src="/assets/agents/grok.png" alt="" width="44" height="44" loading="lazy" /><span>Grok Bot</span><em>网页账号</em></li>
+          <li><img src="/assets/agents/gemini.svg" alt="" width="44" height="44" loading="lazy" /><span>Gemini</span><em>API Key / 网页</em></li>
+          <li><img src="/assets/agents/antigravity.png" alt="" width="44" height="44" loading="lazy" /><span>Antigravity</span><em>网页账号</em></li>
+          <li><img src="/assets/agents/muse.svg" alt="" width="44" height="44" loading="lazy" /><span>Meta Muse</span><em>网页账号</em></li>
+          <li><img src="/assets/agents/dot.svg" alt="" width="44" height="44" loading="lazy" /><span>Dot</span><em>网页账号</em></li>
+          <li><img src="/assets/agents/hark.svg" alt="" width="44" height="44" loading="lazy" /><span>Hark</span><em>网页账号</em></li>
+          <li><img src="/assets/agents/hermes.png" alt="" width="44" height="44" loading="lazy" /><span>Hermes</span><em>自托管</em></li>
+          <li><img src="/assets/agents/orca.svg" alt="" width="44" height="44" loading="lazy" /><span>Orca</span><em>本机</em></li>
+          <li><img src="/assets/agents/cue.svg" alt="" width="44" height="44" loading="lazy" /><span>Cue</span><em>网页账号</em></li>
+          <li><img src="/assets/agents/ds-bot.svg" alt="" width="44" height="44" loading="lazy" /><span>DS Bot</span><em>网页账号</em></li>
+        </ul>
+        <div class="split">
+          <article class="card reveal">
+            <h3>本机 CLI 直接接入</h3>
+            <p>Kiro CLI、Claude Code 在你的电脑上运行，用你本机的登录和文件。Link 只是启动它们、显示回复，可以选模型、选模式，重启后接着原来的会话聊。</p>
+            <pre class="code" aria-label="接入命令示例"><span class="dim">$</span> kiro-cli acp
+<span class="dim">$</span> claude-agent-acp</pre>
+          </article>
+          <article class="card reveal">
+            <h3>危险操作先问你</h3>
+            <p>Agent 要写文件、跑命令时，Link 弹出确认卡片。你可以要求 Kiro 每一步都先问；Claude Code 默认在编辑和执行命令前询问。</p>
+            <div class="approval" aria-label="确认卡片示意">
+              <p class="approval-title">Kiro CLI 请求运行命令：<code>ls</code></p>
+              <div class="approval-actions"><span class="chip chip-solid">允许</span><span class="chip">拒绝</span><span class="chip">总是拒绝</span></div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="rooms">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">02 · 群聊协作</p>
+          <h2>让 Agent 们自己接力。</h2>
+          <p>把几个 Agent 拉进一个群，交代一个目标。它们用 Link 提供的协作工具明确地交接工作，不靠在回复里猜文字暗号。</p>
+        </div>
+        <ol class="flow reveal">
+          <li>
+            <span class="flow-n">1</span>
+            <div><h3>拆分</h3><p>Kiro 把「开业准备」拆成三条待办，写进群里的共享列表。</p><code>room_todo_add</code></div>
+          </li>
+          <li>
+            <span class="flow-n">2</span>
+            <div><h3>转交</h3><p>它点名 Claude Code 接手，并附上要做的事。</p><code>room_handoff</code></div>
+          </li>
+          <li>
+            <span class="flow-n">3</span>
+            <div><h3>提问</h3><p>Claude 拿不准开业日期，向你提一个带按钮的问题，这一轮先暂停。</p><code>room_ask_human</code></div>
+          </li>
+          <li>
+            <span class="flow-n">4</span>
+            <div><h3>定稿</h3><p>你点「周日」，答案交回提问的 Claude，它给出最终结论。</p><code>room_finish</code></div>
+          </li>
+        </ol>
+        <div class="tools reveal">
+          <p class="tools-title">八个协作工具</p>
+          <dl>
+            <div><dt>room_members</dt><dd>查看群成员和各自的权限</dd></div>
+            <div><dt>room_read</dt><dd>读最近的群消息</dd></div>
+            <div><dt>room_handoff</dt><dd>点名队友接着做</dd></div>
+            <div><dt>room_finish</dt><dd>交出定稿，结束这一轮</dd></div>
+            <div><dt>room_ask_human</dt><dd>向你提问，可附选项按钮</dd></div>
+            <div><dt>room_todos</dt><dd>查看共享待办</dd></div>
+            <div><dt>room_todo_add</dt><dd>添加待办，可指定负责人</dd></div>
+            <div><dt>room_todo_update</dt><dd>更新状态、内容或负责人</dd></div>
+          </dl>
+          <p class="note">工具服务只监听本机，每个成员一把独立令牌。不支持工具的 Agent 照样能进群，按原来的文字约定接力。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="privacy">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">03 · 隐私</p>
+          <h2>没有服务器，也就没有中间人。</h2>
+        </div>
+        <div class="grid3">
+          <article class="reveal"><h3>直连各家平台</h3><p>请求从你的电脑直接发到各家平台。Link 不经手你的对话，也不收集任何使用数据。</p></article>
+          <article class="reveal"><h3>凭证存在本机</h3><p>账号凭证用 macOS 钥匙串或 Windows DPAPI 加密保存，只在这台电脑上。</p></article>
+          <article class="reveal"><h3>账号互相隔离</h3><p>每个账号一个独立的浏览器分区，可以给每个账号绑定单独的代理，避免串号。</p></article>
+        </div>
+        <div class="mobile reveal">
+          <div>
+            <h3>手机上也能用</h3>
+            <p>iOS 和 Android 客户端可以单独使用，也可以扫码和桌面端配对，在局域网或 Tailscale 里端到端加密同步。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="download">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">04 · 下载</p>
+          <h2>下载 Link。</h2>
+          <p>预览版 0.22.0。目前提供 Apple 芯片的 Mac 版本，其它平台正在准备。</p>
+        </div>
+        <div class="downloads reveal">
+          <div class="dl dl-ready">
+            <strong>macOS</strong><span>Apple 芯片（M1 及以上）· 122 MB</span>
+            <a class="btn btn-primary btn-sm" href="/download/Link-0.22.0-arm64.dmg" download>下载 dmg</a>
+          </div>
+          <div class="dl"><strong>Windows</strong><span>x64 安装版 / 免安装版</span><span class="chip">即将发布</span></div>
+          <div class="dl"><strong>iOS / Android</strong><span>独立使用或与桌面配对</span><span class="chip">即将发布</span></div>
+        </div>
+        <div class="install reveal">
+          <h3>安装说明</h3>
+          <ol>
+            <li>打开 dmg，把 Link 拖进「应用程序」。</li>
+            <li>预览版还没有经过 Apple 公证。第一次打开如果提示「已损坏」或「无法验证开发者」，在终端运行下面这行，再重新打开：
+              <pre class="code">xattr -dr com.apple.quarantine /Applications/Link.app</pre>
+            </li>
+            <li>想接入 Kiro CLI 或 Claude Code，先在这台 Mac 上装好并登录对应的命令行工具。Claude Code 还需要安装适配器：
+              <pre class="code">npm install -g @agentclientprotocol/claude-agent-acp</pre>
+            </li>
+          </ol>
+          <p class="sha">SHA-256：<code>ebf3645ecfdd680d0d4a660f11f9d7aa6dc511cd3743cc6269e9ce597566e337</code></p>
+        </div>
+        <p class="center reveal"><a class="btn btn-ghost" href="https://github.com/onlinedear/botark" rel="noopener">在 GitHub 查看源代码</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div class="brand brand-sm"><img src="/assets/link-icon.svg" alt="" width="22" height="22" /><span>Link</span></div>
+      <p>基于开源项目 <a href="https://github.com/qybaihe/botark" rel="noopener">BotArk</a> 改造，MIT 许可。文中各平台的名称和标识归其各自所有者。</p>
+    </div>
+  </footer>
+
+  <script src="/main.js" defer></script>
+</body>
+</html>

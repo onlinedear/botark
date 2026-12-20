@@ -192,7 +192,8 @@ export function cleanChromeUserAgentForGoogle(
 ): string {
   const cleaned = rawUa
     .replace(/(?:^|\s+)Electron\/[^\s]+/gi, '')
-    .replace(/(?:^|\s+)(?:BotArk|BotHub)\/[^\s]+/gi, '')
+    // Electron's default UA ends with `<productName>/<version>` (now `Link/…`).
+    .replace(/(?:^|\s+)(?:BotArk|BotHub|Link)\/[^\s]+/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim()
   if (/Chrome\/[\d.]+/i.test(cleaned)) return cleaned
@@ -547,7 +548,7 @@ export function buildGoogleOAuthMainWorldPatchScript(
 
         var stripped = rawUa
           .replace(/\\s+Electron\\/[^\\s]+/gi, '')
-          .replace(/\\s+(?:BotArk|BotHub)\\/[^\\s]+/gi, '')
+          .replace(/\\s+(?:BotArk|BotHub|Link)\\/[^\\s]+/gi, '')
           .replace(/\\s{2,}/g, ' ')
           .trim();
         var cleanUa = /Chrome\\/[\\d.]+/i.test(stripped) ? stripped : FALLBACK_UA;
