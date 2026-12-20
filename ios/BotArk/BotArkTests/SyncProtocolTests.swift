@@ -89,6 +89,9 @@ final class SyncProtocolTests: XCTestCase {
         XCTAssertNil(PairingPayload.parse("https://example.com/pair"))
         XCTAssertNil(PairingPayload.parse("botark://other?hosts=127.0.0.1&port=19472&token=x&key=y"))
         XCTAssertNil(PairingPayload.parse("botark://pair?hosts=&port=19472&token=x&key=y"))
+        // Current desktops emit link://, older ones botark://; both pair.
+        XCTAssertEqual(PairingPayload.parse("link://pair?v=1&hosts=10.0.0.2&port=19472&token=t&key=k&name=Mac&fp=FP")?.token, "t")
+        XCTAssertNil(PairingPayload.parse("other://pair?v=1&hosts=10.0.0.2&port=19472&token=t&key=k"))
         XCTAssertNil(PairingPayload.parse("botark://pair?hosts=127.0.0.1&port=99999&token=x&key=y"))
         XCTAssertNil(PairingPayload.parse("botark://pair?hosts=127.0.0.1&port=19472&token=&key=y"))
     }
@@ -278,7 +281,8 @@ final class SyncProtocolTests: XCTestCase {
           "groups": [],
           "bots": [
             {"id": "bot_kiro", "platformId": "kiro", "name": "Kiro", "groupId": "g", "activeAccountId": "acc_kiro", "lastActivityAt": 1},
-            {"id": "bot_cc", "platformId": "claude-code", "name": "Claude", "groupId": "g", "activeAccountId": "acc_cc", "lastActivityAt": 2}
+            {"id": "bot_cc", "platformId": "claude-code", "name": "Claude", "groupId": "g", "activeAccountId": "acc_cc", "lastActivityAt": 2},
+            {"id": "bot_oc", "platformId": "openclaw", "name": "OpenClaw", "groupId": "g", "activeAccountId": "acc_oc", "lastActivityAt": 3}
           ],
           "accounts": {},
           "messages": {},
@@ -296,12 +300,16 @@ final class SyncProtocolTests: XCTestCase {
         }
         """
         let decoded = try JSONDecoder().decode(WorkspaceSnapshot.self, from: Data(json.utf8))
-        XCTAssertEqual(decoded.bots.map(\.platformId), [.kiro, .claudeCode])
+        XCTAssertEqual(decoded.bots.map(\.platformId), [.kiro, .claudeCode, .openClaw])
         XCTAssertTrue(PlatformId.kiro.isDesktopRelayOnly)
         XCTAssertTrue(PlatformId.claudeCode.isDesktopRelayOnly)
+        XCTAssertFalse(PlatformId.openClaw.isDesktopRelayOnly)
         XCTAssertFalse(PlatformId.pickerOrder.contains(.kiro))
         XCTAssertFalse(PlatformId.pickerOrder.contains(.claudeCode))
-        XCTAssertTrue(DesktopBridgeClient.syncCapabilities.split(separator: ",").contains("acp-platform-v1"))
+        XCTAssertTrue(PlatformId.pickerOrder.contains(.openClaw))
+        let caps = DesktopBridgeClient.syncCapabilities.split(separator: ",")
+        XCTAssertTrue(caps.contains("acp-platform-v1"))
+        XCTAssertTrue(caps.contains("openclaw-platform-v1"))
 
         let choices = try XCTUnwrap(decoded.approvals["acc_cc"]?.first?.acpChoices)
         XCTAssertEqual(choices.map(\.decision), ["allow_once", "allow_always", "deny"])
@@ -526,5 +534,88 @@ final class SyncProtocolTests: XCTestCase {
             reopenedSheet.clientRequestId(title: "评审", goal: "开始", memberIds: ["b1", "b2"], mode: .auto, turnLimit: 8),
             first
         )
+    }
+}
+
+import CryptoKit
+
+final class DirectOpenClawTests: XCTestCase {
+    func testSetupCodeParsesBase64UrlJson() throws {
+        let json = #"{"url":"wss://link.cn.com/openclaw","bootstrapToken":"boot-123","expiresAtMs":1797767568759}"#
+        let code = DirectOpenClawClient.base64Url(Data(json.utf8))
+        let parsed = try XCTUnwrap(OpenClawSetupCode.parse(code))
+        XCTAssertEqual(parsed.url, "wss://link.cn.com/openclaw")
+        XCTAssertEqual(parsed.bootstrapToken, "boot-123")
+        XCTAssertNil(OpenClawSetupCode.parse("botark://pair?h=1"))
+        // A public ws:// code is refused: the bootstrap token would cross the internet in clear text.
+        let insecure = DirectOpenClawClient.base64Url(Data(#"{"url":"ws://example.com","bootstrapToken":"x"}"#.utf8))
+        XCTAssertNil(OpenClawSetupCode.parse(insecure))
+    }
+
+    func testGatewayUrlRules() {
+        XCTAssertTrue(DirectOpenClawClient.isAcceptableGatewayUrl("wss://link.cn.com/openclaw"))
+        XCTAssertTrue(DirectOpenClawClient.isAcceptableGatewayUrl("ws://192.168.1.20:18789"))
+        XCTAssertTrue(DirectOpenClawClient.isAcceptableGatewayUrl("ws://127.0.0.1:18789"))
+        XCTAssertFalse(DirectOpenClawClient.isAcceptableGatewayUrl("ws://38.14.254.60:18789"))
+        XCTAssertFalse(DirectOpenClawClient.isAcceptableGatewayUrl("https://link.cn.com"))
+        XCTAssertEqual(DirectOpenClawClient.normalizeGatewayUrl("https://link.cn.com/openclaw/"), "wss://link.cn.com/openclaw")
+        XCTAssertEqual(DirectOpenClawClient.normalizeGatewayUrl("link.cn.com/openclaw"), "wss://link.cn.com/openclaw")
+    }
+
+    func testDeviceIdentityMatchesGatewayDerivation() throws {
+        // Known Ed25519 key: deviceId must be sha256(raw public key) in hex, as the gateway derives it.
+        let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 7, count: 32))
+        let expected = SHA256.hash(data: key.publicKey.rawRepresentation).map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(OpenClawDeviceIdentity.deviceId(key), expected)
+        XCTAssertEqual(OpenClawDeviceIdentity.deviceId(key).count, 64)
+        XCTAssertFalse(OpenClawDeviceIdentity.publicKeyBase64Url(key).contains("="))
+    }
+
+    func testDeviceAuthPayloadV3Layout() {
+        let payload = DirectOpenClawClient.deviceAuthPayload(deviceId: "dev", role: "operator", signedAtMs: 42, token: "tok", nonce: "n1")
+        XCTAssertEqual(payload, "v3|dev|openclaw-ios|ui|operator|operator.read,operator.write,operator.approvals|42|tok|n1|ios|iphone")
+        let noToken = DirectOpenClawClient.deviceAuthPayload(deviceId: "dev", role: "operator", signedAtMs: 42, token: nil, nonce: "n1")
+        XCTAssertTrue(noToken.contains("|42||n1|"))
+    }
+
+    func testExecApprovalMapsToAcpButtons() throws {
+        let payload: [String: Any] = [
+            "id": "aa1bd8e5-086b-43cc-8a41-15c99028ef6a",
+            "request": [
+                "command": "date",
+                "cwd": "/opt/openclaw/workspace",
+                "host": "gateway",
+                "allowedDecisions": ["allow-once", "allow-always", "deny"],
+                "runId": "run-1"
+            ]
+        ]
+        let approval = try XCTUnwrap(DirectOpenClawClient.approval(from: payload, runId: "run-1"))
+        XCTAssertEqual(approval.approvalType, "acp_permission")
+        XCTAssertEqual(approval.acpChoices?.map(\.decision), ["allow_once", "allow_always", "deny"])
+        XCTAssertTrue(approval.title.contains("date"))
+        // An approval from another run on the same gateway is not this turn's.
+        XCTAssertNil(DirectOpenClawClient.approval(from: payload, runId: "other"))
+    }
+
+    func testChatMessageTextExtraction() {
+        let msg: [String: Any] = ["role": "assistant", "content": [["type": "text", "text": "Hey "], ["type": "image"], ["type": "text", "text": "there"]]]
+        XCTAssertEqual(DirectOpenClawClient.text(of: msg), "Hey there")
+    }
+}
+
+final class HermesSseLinesTests: XCTestCase {
+    /// `AsyncBytes.lines` drops blank lines, which end SSE events; the parser must still see them.
+    func testSseLinesKeepEventSeparators() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-sse-\(UUID().uuidString).txt")
+        try Data("event: assistant.delta\ndata: {\"delta\":\"Hi\"}\n\nevent: assistant.completed\ndata: {\"content\":\"Hi there\"}\n\n".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let (bytes, _) = try await URLSession.shared.bytes(from: url)
+        var parser = HermesSseParser()
+        var events: [ParsedHermesSseEvent] = []
+        for try await line in DirectHermesClient.sseLines(bytes) {
+            if let event = parser.feedLine(line) { events.append(event) }
+        }
+        XCTAssertEqual(events.map(\.event), ["assistant.delta", "assistant.completed"])
+        XCTAssertEqual(events.last?.data, "{\"content\":\"Hi there\"}")
     }
 }

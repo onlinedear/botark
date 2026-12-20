@@ -1,0 +1,27 @@
+{
+  "gateway": {
+    "mode": "local",
+    "bind": "loopback",
+    "port": 18789
+  },
+  "agents": {
+    "defaults": {
+      "workspace": "/opt/openclaw/workspace",
+      "model": { "primary": "magpie/kirogo/claude-opus-5.5" }
+    }
+  },
+  "tools": {
+    "exec": { "mode": "ask" }
+  },
+  "models": {
+    "mode": "merge",
+    "providers": {
+      "magpie": {
+        "baseUrl": "http://127.0.0.1:3425/v1",
+        "api": "openai-completions",
+        "apiKey": "${MAGPIE_API_KEY}",
+        "models": [{ "id": "kirogo/claude-opus-5.5", "name": "Claude Opus 5.5 (magpie)" }]
+      }
+    }
+  }
+}

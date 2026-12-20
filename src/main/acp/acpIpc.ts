@@ -12,11 +12,21 @@ import {
 } from '@shared/ipc'
 import { createId } from '@shared/id'
 import { AcpAgent, AcpAgentError } from './acpAgent'
-import { AcpBinaryMissingError, getAcpPreset, resolveAcpBinary, resolveAcpCwd } from './acpPresets'
+import {
+  AcpBinaryMissingError,
+  agentEnv,
+  getAcpPreset,
+  normalizeGatewayUrl,
+  resolveAcpBinary,
+  resolveAcpCwd,
+  type AcpPreset
+} from './acpPresets'
 import { RoomMcpServer } from './roomMcpServer'
 import {
   acpHandle,
   clearAcpAccount,
+  decryptGatewaySecret,
+  encryptGatewaySecret,
   getAcpAccount,
   listAcpAccounts,
   saveAcpAccount,
@@ -54,6 +64,36 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+type GatewayRuntime = { url?: string; authKind?: 'token' | 'password'; secret?: string }
+
+/** The account's gateway with its secret decrypted (main process only). */
+function storedGateway(preset: AcpPreset, account?: StoredAcpAccount): GatewayRuntime | undefined {
+  if (!preset.gateway || !account) return undefined
+  return {
+    url: account.gatewayUrl,
+    authKind: account.gatewayAuthKind,
+    secret: decryptGatewaySecret(account.gatewaySecretEnc)
+  }
+}
+
+/**
+ * Gateway settings from a renderer request. An empty secret with `keepSecret`
+ * reuses the account's stored one, but only for the same gateway URL, so a
+ * changed address never receives the old gateway's token.
+ */
+function requestedGateway(preset: AcpPreset, raw: unknown, previous?: StoredAcpAccount): GatewayRuntime | undefined {
+  if (!preset.gateway) return undefined
+  const req = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const url = normalizeGatewayUrl(typeof req['url'] === 'string' ? req['url'] : undefined)
+  const authKind = req['authKind'] === 'password' ? 'password' : 'token'
+  const secret = typeof req['secret'] === 'string' ? req['secret'].trim() : ''
+  if (secret) return { url, authKind, secret: secret.slice(0, 4096) }
+  if (req['keepSecret'] === true && previous?.gatewaySecretEnc && previous.gatewayUrl === url) {
+    return { url, authKind: previous.gatewayAuthKind ?? authKind, secret: decryptGatewaySecret(previous.gatewaySecretEnc) }
+  }
+  return { url, authKind }
+}
+
 function agentFor(account: StoredAcpAccount): AcpAgent {
   let agent = agents.get(account.accountId)
   if (!agent) {
@@ -64,6 +104,7 @@ function agentFor(account: StoredAcpAccount): AcpAgent {
         preset,
         binaryPath: resolveAcpBinary(preset, account.binaryPath),
         cwd: account.cwd,
+        env: agentEnv(preset, storedGateway(preset, account)),
         access: account.access,
         model: account.model,
         mode: account.mode,
@@ -104,7 +145,13 @@ function statusFor(accountId: string): AcpAuthStatus {
     displayName: account.displayName || preset.label,
     access: account.access === 'agent-rules' || !preset.ask ? 'agent-rules' : 'ask',
     model: account.model,
-    mode: account.mode
+    mode: account.mode,
+    ...(preset.gateway
+      ? {
+          handle: account.gatewayUrl || 'openclaw config',
+          gateway: { url: account.gatewayUrl, authKind: account.gatewayAuthKind, hasSecret: Boolean(account.gatewaySecretEnc) }
+        }
+      : {})
   }
   try {
     resolveAcpBinary(preset, account.binaryPath)
@@ -115,17 +162,34 @@ function statusFor(accountId: string): AcpAuthStatus {
 }
 
 /** Start a throwaway agent, check `initialize` + `session/new`, then stop it. */
-async function detect(presetId: AcpPresetId, cwdInput?: string, binaryInput?: string): Promise<AcpDetection> {
+async function detect(
+  presetId: AcpPresetId,
+  cwdInput?: string,
+  binaryInput?: string,
+  gatewayInput?: unknown,
+  accountId?: string
+): Promise<AcpDetection> {
   const preset = getAcpPreset(presetId)
+  const usesGateway = Boolean(preset.gateway)
   let cwd = ''
   let binaryPath: string | undefined
+  let gateway: GatewayRuntime | undefined
   try {
     cwd = resolveAcpCwd(cwdInput)
     binaryPath = resolveAcpBinary(preset, binaryInput)
+    const previous = accountId ? getAcpAccount(accountId) : undefined
+    gateway = requestedGateway(preset, gatewayInput, previous?.presetId === presetId ? previous : undefined)
   } catch (error) {
-    return { presetId, reachable: false, cwd: cwd || (cwdInput ?? ''), binaryPath, error: errorText(error) }
+    return { presetId, usesGateway, reachable: false, cwd: cwd || (cwdInput ?? ''), binaryPath, error: errorText(error) }
   }
-  const agent = new AcpAgent({ accountId: createId('acpdetect'), preset, binaryPath, cwd, emit: () => undefined })
+  const agent = new AcpAgent({
+    accountId: createId('acpdetect'),
+    preset,
+    binaryPath,
+    cwd,
+    env: agentEnv(preset, gateway),
+    emit: () => undefined
+  })
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const info = await Promise.race([
@@ -136,6 +200,7 @@ async function detect(presetId: AcpPresetId, cwdInput?: string, binaryInput?: st
     ])
     return {
       presetId,
+      usesGateway,
       reachable: true,
       binaryPath,
       cwd,
@@ -153,7 +218,16 @@ async function detect(presetId: AcpPresetId, cwdInput?: string, binaryInput?: st
     }
   } catch (error) {
     const needsLogin = error instanceof AcpAgentError && error.code === 'needs-login'
-    return { presetId, reachable: false, binaryPath, cwd, needsLogin, supportsAsk: Boolean(preset.ask), error: errorText(error) }
+    return {
+      presetId,
+      usesGateway,
+      reachable: false,
+      binaryPath,
+      cwd,
+      needsLogin,
+      supportsAsk: Boolean(preset.ask),
+      error: errorText(error)
+    }
   } finally {
     if (timer) clearTimeout(timer)
     agent.dispose()
@@ -210,6 +284,8 @@ async function runAcpRpc(req: AcpRpcRequest): Promise<AcpRpcResponse> {
         }
         const requestId = typeof req.requestId === 'string' && req.requestId ? req.requestId : createId('acpreq')
         const room = roomContext(req.room)
+        // No room-tool token for agents that cannot take a per-session MCP server.
+        const roomTools = getAcpPreset(account.presetId).sessionMcp !== false
         const result = await agentFor(account).prompt({
           conversationId: req.conversationId,
           requestId,
@@ -219,7 +295,7 @@ async function runAcpRpc(req: AcpRpcRequest): Promise<AcpRpcResponse> {
             ? {
                 room: {
                   resume: optionalText(req.sessionId, 200),
-                  mcpServers: [await roomMcp.serverFor({ accountId: req.accountId, ...room })]
+                  mcpServers: roomTools ? [await roomMcp.serverFor({ accountId: req.accountId, ...room })] : []
                 }
               }
             : {}),
@@ -274,7 +350,9 @@ export function registerAcpIpc(
     return detect(
       presetId,
       typeof req['cwd'] === 'string' ? req['cwd'] : undefined,
-      typeof req['binaryPath'] === 'string' ? req['binaryPath'] : undefined
+      typeof req['binaryPath'] === 'string' ? req['binaryPath'] : undefined,
+      req['gateway'],
+      typeof req['accountId'] === 'string' ? req['accountId'] : undefined
     )
   })
 
@@ -288,12 +366,22 @@ export function registerAcpIpc(
     const binaryPath = typeof req.binaryPath === 'string' ? req.binaryPath.trim() || undefined : undefined
     const cwd = resolveAcpCwd(typeof req.cwd === 'string' ? req.cwd : undefined)
     resolveAcpBinary(preset, binaryPath)
+    const previous = getAcpAccount(accountId)
+    const gateway = requestedGateway(preset, req.gateway, previous?.presetId === preset.id ? previous : undefined)
+    const gatewayFields = gateway
+      ? {
+          gatewayUrl: gateway.url,
+          gatewayAuthKind: gateway.authKind,
+          gatewaySecretEnc: gateway.secret ? encryptGatewaySecret(gateway.secret) : undefined
+        }
+      : {}
     disposeAgent(accountId)
     saveAcpAccount({
       accountId,
       presetId: preset.id,
       binaryPath,
       cwd,
+      ...gatewayFields,
       displayName: typeof req.displayName === 'string' ? req.displayName.trim() || undefined : undefined,
       access: req.access === 'agent-rules' ? 'agent-rules' : 'ask',
       model: optionalText(req.model),

@@ -375,9 +375,13 @@ export function supportsCollabRooms(platform: PlatformId): boolean {
   return platform !== 'orca'
 }
 
-/** Members that get BotArk's room MCP tools instead of the [HANDOFF] / [FINAL] text protocol. */
+/**
+ * Members that get BotArk's room MCP tools instead of the [HANDOFF] / [FINAL]
+ * text protocol. OpenClaw's ACP bridge rejects per-session MCP servers, so it
+ * stays on the text protocol (the main process attaches no server for it).
+ */
 export function usesRoomTools(platform: PlatformId): boolean {
-  return isAcpPlatform(platform)
+  return isAcpPlatform(platform) && platform !== 'openclaw'
 }
 
 export type RoomRoutingSignal =

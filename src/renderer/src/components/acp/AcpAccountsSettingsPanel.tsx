@@ -1,9 +1,10 @@
 import { desktopCopy, desktopNotice, useDesktopLocale } from '@/lib/desktopCopy'
 import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2, LogOut, Plus, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react'
-import { getPlatform } from '@adapters/platforms'
+import { getPlatform, isGatewayAcpPlatform } from '@adapters/platforms'
 import type { PlatformId } from '@adapters/types'
-import type { AcpAuthStatus, AcpDetection, AcpPresetId } from '@shared/ipc'
+import type { AcpAuthStatus, AcpDetection, AcpGatewayConfig, AcpPresetId } from '@shared/ipc'
+import { AcpGatewayFields, type AcpGatewayValue } from './AcpGatewayFields'
 import { Button } from '@/components/ui/Button'
 import { StatusDot } from '@/components/ui/Status'
 import { getBridge } from '@/lib/bridge'
@@ -34,7 +35,23 @@ export function AcpAccountsSettingsPanel({ platformId }: { platformId: AcpPreset
 
   const [metaMap, setMetaMap] = useState<Record<string, AcpAuthStatus>>({})
   const [checkingId, setCheckingId] = useState<string | null>(null)
-  const [editing, setEditing] = useState<{ accountId: string; detection?: AcpDetection; value: AcpSessionSettingsValue } | null>(null)
+  const usesGateway = isGatewayAcpPlatform(platformId)
+  const [editing, setEditing] = useState<{
+    accountId: string
+    detection?: AcpDetection
+    value: AcpSessionSettingsValue
+    gateway: AcpGatewayValue
+  } | null>(null)
+  /** Gateway part of a configure/detect request; an empty secret keeps the stored one (same URL only). */
+  const gatewayRequest = (gateway: AcpGatewayValue): AcpGatewayConfig | undefined =>
+    usesGateway
+      ? {
+          url: gateway.url.trim() || undefined,
+          authKind: gateway.authKind,
+          secret: gateway.secret.trim() || undefined,
+          keepSecret: !gateway.secret.trim()
+        }
+      : undefined
   const [saving, setSaving] = useState(false)
   const [hint, setHint] = useState<string>()
   const [error, setError] = useState<string>()
@@ -52,9 +69,10 @@ export function AcpAccountsSettingsPanel({ platformId }: { platformId: AcpPreset
     }
   }, [platformId])
 
+  // Re-read when an account is added or removed (the list can change while this page is open).
   useEffect(() => {
     void refreshMeta()
-  }, [refreshMeta])
+  }, [refreshMeta, myAccounts.length])
 
   const clearNotes = () => {
     setError(undefined)
@@ -83,11 +101,24 @@ export function AcpAccountsSettingsPanel({ platformId }: { platformId: AcpPreset
       model: meta?.model ?? '',
       mode: meta?.mode ?? ''
     }
-    setEditing({ accountId, value })
+    const gateway: AcpGatewayValue = { url: meta?.gateway?.url ?? '', authKind: meta?.gateway?.authKind ?? 'token', secret: '' }
+    setEditing({ accountId, value, gateway })
+    await runDetect(accountId, gateway)
+  }
+
+  const runDetect = async (accountId: string, gateway: AcpGatewayValue) => {
+    const meta = metaMap[accountId]
     const acp = getBridge()?.acp
     if (!acp?.detect) return
+    setEditing((prev) => (prev?.accountId === accountId ? { ...prev, detection: undefined } : prev))
     try {
-      const detection = await acp.detect({ presetId: platformId, cwd: meta?.cwd, binaryPath: meta?.binaryPath })
+      const detection = await acp.detect({
+        presetId: platformId,
+        cwd: meta?.cwd,
+        binaryPath: meta?.binaryPath,
+        accountId,
+        gateway: gatewayRequest(gateway)
+      })
       setEditing((prev) => (prev?.accountId === accountId ? { ...prev, detection } : prev))
       if (!detection.reachable) setError(detection.error)
     } catch (err) {
@@ -110,7 +141,8 @@ export function AcpAccountsSettingsPanel({ platformId }: { platformId: AcpPreset
         displayName: meta?.displayName,
         access: editing.value.access,
         model: editing.value.model || undefined,
-        mode: editing.value.mode || undefined
+        mode: editing.value.mode || undefined,
+        gateway: gatewayRequest(editing.gateway)
       })
       await connectAccount(editing.accountId)
       await refreshMeta()
@@ -151,10 +183,15 @@ export function AcpAccountsSettingsPanel({ platformId }: { platformId: AcpPreset
             {desktopCopy('{0} 管理', '{0} management', [platform.name])}
           </h2>
           <p className="mt-0.5 text-[13px] text-ink-secondary">
-            {desktopCopy(
-              '本机 CLI 通过 ACP 协议接入；沿用 CLI 自己的登录，不保存任何凭据',
-              'The CLI on this computer, connected over ACP. It keeps its own login; no credentials are stored.'
-            )}
+            {usesGateway
+              ? desktopCopy(
+                  '本机 openclaw acp 桥接到 OpenClaw 网关；网关令牌用系统钥匙串加密保存',
+                  'openclaw acp on this computer bridges to an OpenClaw gateway; the gateway token is encrypted with the system keychain.'
+                )
+              : desktopCopy(
+                  '本机 CLI 通过 ACP 协议接入；沿用 CLI 自己的登录，不保存任何凭据',
+                  'The CLI on this computer, connected over ACP. It keeps its own login; no credentials are stored.'
+                )}
           </p>
         </div>
         <Button
@@ -213,7 +250,11 @@ export function AcpAccountsSettingsPanel({ platformId }: { platformId: AcpPreset
                         )}
                       </div>
                       <p className="truncate font-mono text-[11.5px] text-ink-muted">
-                        {meta?.cwd || acc.handle}
+                        {usesGateway
+                          ? `${meta?.gateway?.url || desktopCopy('openclaw 本机配置', 'openclaw config')}${
+                              meta?.gateway?.hasSecret ? ` · ${desktopCopy('已保存令牌', 'token saved')}` : ''
+                            }`
+                          : meta?.cwd || acc.handle}
                         {meta?.binaryPath ? ` · ${meta.binaryPath}` : ''}
                       </p>
                       {(meta?.error || acc.statusDetail) && (
@@ -248,6 +289,22 @@ export function AcpAccountsSettingsPanel({ platformId }: { platformId: AcpPreset
 
                 {isEditing && editing && (
                   <div className="flex flex-col gap-3 border-t border-line/70 pt-3">
+                    {usesGateway && (
+                      <>
+                        <AcpGatewayFields
+                          value={editing.gateway}
+                          onChange={(gateway) => setEditing((prev) => (prev ? { ...prev, gateway } : prev))}
+                          hasStoredSecret={Boolean(meta?.gateway?.hasSecret) && editing.gateway.url.trim() === (meta?.gateway?.url ?? '')}
+                          disabled={saving}
+                        />
+                        <div className="flex justify-end">
+                          <Button size="sm" variant="ghost" disabled={saving} onClick={() => void runDetect(acc.id, editing.gateway)}>
+                            <RefreshCw className="size-3.5" />
+                            {desktopCopy('检查连接', 'Check connection')}
+                          </Button>
+                        </div>
+                      </>
+                    )}
                     {!editing.detection && (
                       <p className="text-[12px] text-ink-secondary">{desktopCopy('正在读取模型和模式列表…', 'Loading models and modes…')}</p>
                     )}

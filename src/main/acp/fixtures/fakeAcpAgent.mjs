@@ -68,6 +68,7 @@ const app = acp
         askAgent: Boolean(state.meta?.kiro?.customAgents?.length),
         sessionId,
         mcpServers: state.mcpServers.map((s) => s.name),
+        meta: state.meta,
         blocks: params.prompt.map((b) => (b.type === 'resource' ? `resource:${b.resource.text}` : b.type === 'image' ? `image:${b.mimeType}` : `text:${b.text}`))
       }))
       return { stopReason: 'end_turn' }

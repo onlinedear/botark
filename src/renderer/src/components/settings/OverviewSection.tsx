@@ -38,7 +38,8 @@ const PLATFORMS = [
   { id: 'ds-bot', tab: 'ds-bot-accounts', desc: 'DSH open-source team' },
   { id: 'orca', tab: 'orca-accounts', desc: 'Orca CLI bots' },
   { id: 'kiro', tab: 'kiro-accounts', desc: 'Local CLI · ACP' },
-  { id: 'claude-code', tab: 'claude-code-accounts', desc: 'Local CLI · ACP adapter' }
+  { id: 'claude-code', tab: 'claude-code-accounts', desc: 'Local CLI · ACP adapter' },
+  { id: 'openclaw', tab: 'openclaw-accounts', desc: 'Gateway · ACP bridge' }
 ] as const
 
 export function OverviewSection({

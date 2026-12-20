@@ -53,7 +53,7 @@ const AUDITED_STORES: ReadonlyArray<{ id: string; label: string; fileName: strin
 ]
 
 const PLATFORM_SECURITY_SPECS: Record<
-  'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code',
+  'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code' | 'openclaw',
   { transportProtocol: string; credentialIsolation: string }
 > = {
   'meta-muse': {
@@ -107,6 +107,10 @@ const PLATFORM_SECURITY_SPECS: Record<
   'claude-code': {
     transportProtocol: '本机 claude-agent-acp 子进程（Claude Agent SDK），ACP（JSON-RPC over stdio）',
     credentialIsolation: 'Link 不保存任何凭据；认证由 Claude Code 自己的登录态托管'
+  },
+  openclaw: {
+    transportProtocol: '本机 openclaw acp 子进程（ACP over stdio），桥接 OpenClaw Gateway WebSocket',
+    credentialIsolation: '网关令牌/密码以系统钥匙串 SafeStorage 密文存储，仅经环境变量交给子进程（不进命令行参数、不落明文文件）'
   }
 }
 

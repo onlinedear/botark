@@ -4,6 +4,7 @@ struct BotListView: View {
     @Bindable var store: BotArkStore
     @Binding var showQRScanner: Bool
     @Binding var showAddPicker: Bool
+    @Binding var showSettings: Bool
     let onPickPlatform: (PlatformId) -> Void
     let onSelectBot: (String) -> Void
 
@@ -44,72 +45,43 @@ struct BotListView: View {
             .frame(height: 220)
             .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                topBar
-
-                if store.snapshot.bots.isEmpty {
-                    signatureOnboarding
-                } else {
-                    workspaceFeed
+            NavigationStack {
+                VStack(spacing: 0) {
+                    if store.snapshot.bots.isEmpty {
+                        signatureOnboarding
+                    } else {
+                        workspaceFeed
+                    }
                 }
+                .modifier(HeaderToolbar(leading: { headerBrand }, onAdd: { showAddPicker = true }, onScan: { showQRScanner = true }, onSettings: { showSettings = true }))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(.hidden, for: .navigationBar)
+                .background(Color.clear)
             }
         }
     }
 
-    // MARK: - Editorial Header Bar
+    // MARK: - Header (system toolbar)
 
-    private var topBar: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Image("BotArkLogo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 24, height: 24)
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+    private var headerBrand: some View {
+        HStack(spacing: 8) {
+            Image("BotArkLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 24, height: 24)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
 
-                Text("Link")
-                    .font(ArkFont.bold(19))
-                    .tracking(-0.4)
-                    .foregroundStyle(.primary)
-            }
+            Text("Link")
+                .font(ArkFont.bold(19))
+                .tracking(-0.4)
+                .foregroundStyle(.primary)
 
             if !store.snapshot.bots.isEmpty {
                 inlineConnectionChip
             }
-
-            Spacer(minLength: 4)
-
-            Button {
-                showAddPicker = true
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 34, height: 34)
-                    .background(ArkTheme.surface, in: Circle())
-                    .overlay(Circle().strokeBorder(ArkTheme.hairline, lineWidth: 0.8))
-                    .shadow(color: ArkTheme.cardShadow, radius: 6, y: 2)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "Add Standalone Agent"))
-
-            Button {
-                showQRScanner = true
-            } label: {
-                Image(systemName: "qrcode.viewfinder")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(ArkTheme.onInk)
-                    .frame(width: 34, height: 34)
-                    .background(ArkTheme.ink, in: Circle())
-                    .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "Scan to Pair"))
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
+        .fixedSize()
     }
 
     private var inlineConnectionChip: some View {

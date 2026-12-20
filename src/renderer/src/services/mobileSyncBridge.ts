@@ -343,6 +343,12 @@ export function startMobileSyncBridge(): () => void {
     const store = useBotStore.getState()
     if (cmd.kind === 'stopGeneration') {
       void store.cancelGeneration(cmd.botId)
+    } else if (cmd.kind === 'refreshHistory') {
+      // Messages the phone exchanged directly with the gateway live in the gateway's
+      // session; reload it so they appear here and in the next snapshot.
+      if (store.bots.some((b) => b.id === cmd.botId)) {
+        void store.refreshBotHistory(cmd.botId, { reason: 'manual' }).then(() => scheduleSnapshotPush())
+      }
     } else if (cmd.kind === 'stopRoom') {
       stopRoom(cmd.roomId)
       scheduleSnapshotPush()

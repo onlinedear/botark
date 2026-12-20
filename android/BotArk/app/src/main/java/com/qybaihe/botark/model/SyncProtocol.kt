@@ -418,7 +418,8 @@ data class PairingPayload(
         fun parse(raw: String): PairingPayload? {
             val trimmed = raw.trim()
             val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
-            if (!uri.scheme.equals("botark", ignoreCase = true)) return null
+            // link:// from current desktops, botark:// from desktops before the rename.
+            if (!uri.scheme.equals("link", ignoreCase = true) && !uri.scheme.equals("botark", ignoreCase = true)) return null
             if (!uri.host.equals("pair", ignoreCase = true)) return null
             val rawQuery = uri.rawQuery ?: return null
             val params = mutableMapOf<String, String>()

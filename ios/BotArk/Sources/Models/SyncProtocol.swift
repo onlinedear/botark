@@ -11,6 +11,7 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
     case orca = "orca"
     case kiro = "kiro"
     case claudeCode = "claude-code"
+    case openClaw = "openclaw"
 
     public var id: String { rawValue }
 
@@ -26,6 +27,7 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         case .orca: return "Orca"
         case .kiro: return "Kiro CLI"
         case .claudeCode: return "Claude Code"
+        case .openClaw: return "OpenClaw"
         }
     }
 
@@ -41,6 +43,7 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         case .orca: return "Orca"
         case .kiro: return "Kiro"
         case .claudeCode: return "Claude"
+        case .openClaw: return "OpenClaw"
         }
     }
 
@@ -56,6 +59,7 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         case .orca: return "PlatformOrca"
         case .kiro: return "PlatformKiro"
         case .claudeCode: return "PlatformClaudeCode"
+        case .openClaw: return "PlatformOpenClaw"
         }
     }
 
@@ -69,7 +73,9 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
 
     /// Agents that run on the paired computer (Orca, and Kiro CLI / Claude Code
     /// over ACP). The phone relays messages and approvals to the desktop; they
-    /// are never offered for on-device sign-in.
+    /// are never offered for on-device sign-in. OpenClaw is not one of them: its
+    /// gateway can be reached from the phone directly, so desktop-synced OpenClaw
+    /// bots relay while phone-added ones connect on their own.
     public var isDesktopRelayOnly: Bool {
         self == .orca || self == .kiro || self == .claudeCode
     }
@@ -85,6 +91,7 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         case .orca: return "https://orca.dev/docs/bots"
         case .kiro: return "https://kiro.dev"
         case .claudeCode: return "https://claude.com/product/claude-code"
+        case .openClaw: return "https://docs.openclaw.ai"
         case .hermes: return ""
         }
     }
@@ -100,11 +107,12 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
         case .hermes: return String(localized: "Open-Source SSE Gateway")
         case .orca: return "Orca Desktop Agent"
         case .kiro, .claudeCode: return String(localized: "Runs on your computer")
+        case .openClaw: return String(localized: "Self-Hosted Agent Gateway")
         }
     }
 
     public var standaloneTag: String {
-        self == .hermes ? String(localized: "Direct Connection") : String(localized: "Standalone Sign-In")
+        self == .hermes || self == .openClaw ? String(localized: "Direct Connection") : String(localized: "Standalone Sign-In")
     }
 
     /// Standalone add-bot picker order. Desktop-relay platforms (Orca, Kiro CLI,
@@ -112,7 +120,7 @@ public enum PlatformId: String, Codable, CaseIterable, Identifiable, Sendable {
     /// desktop and only synced to the phone, so they must not be offered for
     /// on-device account creation.
     public static let pickerOrder: [PlatformId] = [
-        .antigravity, .metaMuse, .grok, .dot, .hark, .cue, .hermes
+        .antigravity, .metaMuse, .grok, .dot, .hark, .cue, .hermes, .openClaw
     ]
 }
 
@@ -809,10 +817,13 @@ public struct PairingPayload: Equatable, Sendable {
     public let name: String
     public let fp: String
 
+    public static let schemes: Set<String> = ["link", "botark"]
+
     public static func parse(_ raw: String) -> PairingPayload? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // `link://` from current desktops; `botark://` from desktops before the rename.
         guard let components = URLComponents(string: trimmed),
-              components.scheme?.lowercased() == "botark",
+              let scheme = components.scheme?.lowercased(), PairingPayload.schemes.contains(scheme),
               components.host?.lowercased() == "pair" else {
             return nil
         }

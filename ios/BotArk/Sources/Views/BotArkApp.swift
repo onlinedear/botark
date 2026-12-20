@@ -4,12 +4,14 @@ import SwiftUI
 struct BotArkApp: App {
     @State private var store = BotArkStore()
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(AppPreferences.appearanceKey) private var appearance = AppPreferences.Appearance.system.rawValue
 
     var body: some Scene {
         WindowGroup {
             RootTabView(store: store)
+                .preferredColorScheme(AppPreferences.Appearance(rawValue: appearance)?.colorScheme)
                 .onOpenURL { url in
-                    if url.scheme?.lowercased() == "botark" {
+                    if let scheme = url.scheme?.lowercased(), PairingPayload.schemes.contains(scheme) {
                         Task {
                             await store.pair(withUri: url.absoluteString)
                         }

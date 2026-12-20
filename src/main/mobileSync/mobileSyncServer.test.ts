@@ -75,7 +75,7 @@ describe('mobileSyncCrypto & Pairing URI', () => {
     expect(Buffer.from(encrypted, 'base64').length).toBe(12 + Buffer.byteLength('BotArk-Zero-Server-2026') + 16)
   })
 
-  it('builds and parses botark://pair URIs cleanly', () => {
+  it('builds link://pair URIs and still parses legacy botark://pair ones', () => {
     const key = generateAes256KeyBase64Url()
     const uri = buildPairingUri({
       version: 1,
@@ -95,6 +95,8 @@ describe('mobileSyncCrypto & Pairing URI', () => {
       key,
       name: 'MacBook-Pro'
     })
+    expect(uri.startsWith('link://pair?')).toBe(true)
+    expect(parsePairingUri(uri.replace('link://', 'botark://'))).toMatchObject({ token: 'tok_abc' })
     expect(parsePairingUri('https://evil.example/pair')).toBeNull()
   })
 })
@@ -151,6 +153,7 @@ describe('MobileSyncServer zero-server LAN bridge', () => {
         const html = await response.text()
         expect(response.headers.get('cache-control')).toBe('no-store')
         expect(html).toContain('Link Desktop settings')
+        expect(html).not.toContain('link://pair')
         expect(html).not.toContain('botark://pair')
         expect(html).not.toContain(parsedUri.token)
         expect(html).not.toContain(parsedUri.key)

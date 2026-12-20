@@ -41,7 +41,8 @@ const LOGIN_CTA_LABEL: Record<PlatformId, string> = {
   'ds-bot': 'Configure DS Bot connection',
   orca: 'Configure Orca connection',
   kiro: 'Configure Kiro CLI connection',
-  'claude-code': 'Configure Claude Code connection'
+  'claude-code': 'Configure Claude Code connection',
+  openclaw: 'Configure OpenClaw gateway connection'
 }
 
 /**
@@ -96,6 +97,7 @@ export function AccountList({ bot, accounts }: AccountListProps) {
         return
       case 'kiro':
       case 'claude-code':
+      case 'openclaw':
         useBotStore.getState().setSettingsOpen(true, acpAccountsTab(account.platformId))
         return
     }

@@ -12,6 +12,7 @@ export type MobilePlatformId =
   | 'orca'
   | 'kiro'
   | 'claude-code'
+  | 'openclaw'
 export type MobileConnectionStatus = 'online' | 'busy' | 'attention' | 'offline' | 'error'
 
 export const MOBILE_SYNC_CHANNELS = {
@@ -20,6 +21,7 @@ export const MOBILE_SYNC_CHANNELS = {
   stop: 'bothub:mobile-sync:stop',
   rotatePairing: 'bothub:mobile-sync:rotate-pairing',
   setIncludeDirectCredentials: 'bothub:mobile-sync:set-include-direct-credentials',
+  setRelayConfig: 'bothub:mobile-sync:set-relay-config',
   revokeDevice: 'bothub:mobile-sync:revoke-device',
   exportOfflineBundle: 'bothub:mobile-sync:export-offline-bundle',
   pushSnapshot: 'bothub:mobile-sync:push-snapshot',
@@ -183,6 +185,12 @@ export const MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY = 'orca-platform-v1' as const
 export const MOBILE_SYNC_ACP_PLATFORM_CAPABILITY = 'acp-platform-v1' as const
 
 /**
+ * Same contract again for OpenClaw: phones that shipped with
+ * `acp-platform-v1` only decode `'kiro'` / `'claude-code'`.
+ */
+export const MOBILE_SYNC_OPENCLAW_PLATFORM_CAPABILITY = 'openclaw-platform-v1' as const
+
+/**
  * Advertised by companion builds that can create collaboration rooms on the
  * desktop (`POST /api/mobile/v1/rooms`). The desktop echoes its supported
  * server capabilities (`capabilities: ['room-create-v1']`) only to clients
@@ -206,14 +214,22 @@ export const MOBILE_ROOM_GOAL_MAX_CHARS = 8_000
  */
 export const ACP_MOBILE_PLATFORM_IDS: readonly MobilePlatformId[] = ['kiro', 'claude-code']
 
-/** Platforms to withhold from a client, given the capabilities it advertised. */
-export function hiddenMobilePlatforms(caps: {
+/**
+ * Platform capabilities a client advertised. `supportsOpenClawPlatform` is
+ * optional so call sites that predate it read as "not supported".
+ */
+export interface MobilePlatformCaps {
   supportsOrcaPlatform: boolean
   supportsAcpPlatform: boolean
-}): ReadonlySet<MobilePlatformId> {
+  supportsOpenClawPlatform?: boolean
+}
+
+/** Platforms to withhold from a client, given the capabilities it advertised. */
+export function hiddenMobilePlatforms(caps: MobilePlatformCaps): ReadonlySet<MobilePlatformId> {
   const hidden = new Set<MobilePlatformId>()
   if (!caps.supportsOrcaPlatform) hidden.add('orca')
   if (!caps.supportsAcpPlatform) for (const id of ACP_MOBILE_PLATFORM_IDS) hidden.add(id)
+  if (!caps.supportsOpenClawPlatform) hidden.add('openclaw')
   return hidden
 }
 
@@ -538,6 +554,24 @@ export interface PairedMobileDeviceView {
   connected: boolean
 }
 
+/** How phones reach the sync server: LAN only, or through the user's own server. */
+export interface MobileRelayConfig {
+  mode: 'lan' | 'server'
+  /** SSH host alias from ~/.ssh/config, or user@host. */
+  sshHost: string
+  /** Port on the server's loopback that the reverse tunnel listens on. */
+  remotePort: number
+  /** Public https origin whose /api/mobile/v1/* route proxies to remotePort. */
+  publicUrl: string
+}
+
+export interface MobileRelayStatusView extends MobileRelayConfig {
+  status: 'off' | 'connecting' | 'up' | 'error'
+  /** The public origin answered /api/mobile/v1/ping through the tunnel. */
+  verified: boolean
+  error?: string
+}
+
 export interface MobileSyncStateView {
   running: boolean
   port: number | null
@@ -548,6 +582,7 @@ export interface MobileSyncStateView {
   pairUri: string | null
   pairExpiresAtMs: number | null
   includeDirectCredentials: boolean
+  relay?: MobileRelayStatusView
   devices: PairedMobileDeviceView[]
   snapshotRequestId?: string
   error?: string
@@ -772,6 +807,11 @@ export type MobileRelayCommand =
       roomId: string
     }
   | {
+      /** The phone talked to this bot directly while the desktop was away: reload its history. */
+      kind: 'refreshHistory'
+      botId: string
+    }
+  | {
       kind: 'decideApproval'
       accountId: string
       platformId: MobilePlatformId
@@ -799,13 +839,14 @@ export function buildPairingUri(parts: PairingUriParts): string {
     name: parts.name,
     fp: parts.fp
   })
-  return `botark://pair?${params.toString()}`
+  // `link://` since the rename; Link phones also still accept `botark://`.
+  return `link://pair?${params.toString()}`
 }
 
 export function parsePairingUri(raw: string): PairingUriParts | null {
   try {
     const u = new URL(raw.trim())
-    if (u.protocol !== 'botark:' || u.host !== 'pair') return null
+    if ((u.protocol !== 'link:' && u.protocol !== 'botark:') || u.host !== 'pair') return null
     const v = Number.parseInt(u.searchParams.get('v') || '1', 10)
     const hosts = (u.searchParams.get('hosts') || '')
       .split(',')

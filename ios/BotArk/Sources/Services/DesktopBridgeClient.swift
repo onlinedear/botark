@@ -31,7 +31,7 @@ public actor DesktopBridgeClient {
     /// that echoes the same capability back in `/pair`, `/snapshot`, and WS snapshots.
     /// `acp-platform-v1`: same contract for "kiro" and "claude-code" (local ACP
     /// agents on the desktop; the phone relays messages and approval decisions).
-    static let syncCapabilities = "orca-platform-v1,acp-platform-v1,room-create-v1"
+    static let syncCapabilities = "orca-platform-v1,acp-platform-v1,openclaw-platform-v1,room-create-v1"
     public static let roomCreateCapability = "room-create-v1"
 
     /// A pairing host is either a bare LAN/Tailscale IP (reached as
@@ -74,7 +74,10 @@ public actor DesktopBridgeClient {
                 group.addTask { [session] in
                     guard let url = URL(string: "\(Self.origin(host: host, port: port))/api/mobile/v1/ping") else { return nil }
                     var req = URLRequest(url: url)
-                    req.timeoutInterval = 3.0
+                    // A LAN host answers in milliseconds; an https relay goes phone -> server
+                    // -> SSH tunnel -> computer and back, which takes 1-13 s from China to a
+                    // US server. 3 s made the relay look down and the phone fall offline.
+                    req.timeoutInterval = Self.isRelayOrigin(host) ? 20.0 : 3.0
                     do {
                         let (data, resp) = try await session.data(for: req)
                         guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return nil }
@@ -226,6 +229,41 @@ public actor DesktopBridgeClient {
         req.httpMethod = "POST"
         req.setValue("Bearer \(desktop.deviceToken)", forHTTPHeaderField: "Authorization")
         _ = try? await session.data(for: req)
+    }
+
+    /// Asks the desktop to set up direct OpenClaw access for one of its accounts:
+    /// `setup` returns a short-lived bootstrap token, `approve` approves this phone's
+    /// pending gateway pairing (matched by its gateway device id).
+    public func provisionOpenClaw(desktop: PairedDesktopInfo, accountId: String, deviceId: String, action: String) async throws -> [String: Any] {
+        guard let url = URL(string: "\(Self.origin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/openclaw/provision") else {
+            throw DesktopBridgeError.invalidResponse("bad desktop URL")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 60
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(desktop.deviceToken)", forHTTPHeaderField: "Authorization")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["accountId": accountId, "deviceId": deviceId, "action": action])
+        let (data, resp) = try await session.data(for: req)
+        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw DesktopBridgeError.unauthorized }
+        guard status == 200, obj["ok"] as? Bool == true else {
+            throw DirectOpenClawError.rejected(code: "DESKTOP_\(status)", message: (obj["message"] as? String) ?? "HTTP \(status)")
+        }
+        return obj
+    }
+
+    /// Asks the desktop to reload a bot's history from its gateway (after the phone
+    /// talked to that gateway directly while the desktop was away).
+    public func refreshHistory(desktop: PairedDesktopInfo, botId: String) async -> Bool {
+        let encodedBot = botId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? botId
+        guard let url = URL(string: "\(Self.origin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/bots/\(encodedBot)/refresh-history") else { return false }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(desktop.deviceToken)", forHTTPHeaderField: "Authorization")
+        guard let (_, resp) = try? await session.data(for: req) else { return false }
+        return (resp as? HTTPURLResponse)?.statusCode == 200
     }
 
     public func startNewSession(desktop: PairedDesktopInfo, botId: String) async {

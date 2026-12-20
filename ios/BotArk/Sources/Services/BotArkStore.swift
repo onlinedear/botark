@@ -28,6 +28,12 @@ public final class BotArkStore {
     public var snapshot: WorkspaceSnapshot = .empty
     public var pairedDesktop: PairedDesktopInfo?
     public var directHermesCredentials: [DirectHermesCredential] = []
+    public var directOpenClawCredentials: [DirectOpenClawCredential] = []
+    /// Set when a scanned QR was an OpenClaw setup code; the UI opens the add sheet with it.
+    public var pendingOpenClawSetup: OpenClawSetupCode?
+    /// Last provisioning failure per desktop OpenClaw account, shown on the Sync page.
+    public var openClawProvisionErrors: [String: String] = [:]
+    public var openClawProvisioning = false
     public var connectionState: BridgeConnectionState = .unpaired
     public var typingByBotId: [String: Bool] = [:]
     public var desktopCapabilities: Set<String> = []
@@ -36,9 +42,15 @@ public final class BotArkStore {
 
     private let bridge = DesktopBridgeClient()
     private let directHermes = DirectHermesClient()
+    private let directOpenClaw = DirectOpenClawClient()
     private var reconnectTask: Task<Void, Never>?
     private var reconnectAttempt: Int = 0
     private var activeDirectTasks: [String: Task<Void, Never>] = [:]
+    /// Desktop bots the phone messaged directly while the desktop was away. Their
+    /// direct messages are kept across snapshots until the desktop has them too.
+    private var directAwaySyncBots: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "link.directAwaySyncBots") ?? []) {
+        didSet { UserDefaults.standard.set(Array(directAwaySyncBots), forKey: "link.directAwaySyncBots") }
+    }
 
     private static var cacheUrl: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -49,8 +61,12 @@ public final class BotArkStore {
 
     public init() {
         self.pairedDesktop = KeychainStore.loadPairedDesktop()
+        // Last known desktop features, so bar buttons do not wait for the first reconnect.
+        self.desktopCapabilities = Set(pairedDesktop?.serverCapabilities ?? [])
         self.directHermesCredentials = KeychainStore.loadDirectHermesCredentials()
+        self.directOpenClawCredentials = KeychainStore.loadDirectOpenClawCredentials()
         loadCacheFromDisk()
+        mergeDuplicateStandaloneHermes()
         if let desktop = pairedDesktop {
             connectionState = .offline(hostName: desktop.hostName)
             Task { await reconnectDesktop() }
@@ -75,6 +91,7 @@ public final class BotArkStore {
 
     public func status(for bot: SyncedBot) -> ConnectionStatus {
         if bot.isStandaloneWeb { return .online }
+        if directOpenClawActive(for: bot) != nil { return .online }
         if let acc = snapshot.accounts[bot.activeAccountId] {
             if !connectionState.isBridgeConnected && bot.platformId == .hermes && directCredential(for: bot) != nil {
                 return .online
@@ -85,7 +102,21 @@ public final class BotArkStore {
     }
 
     public var hasStandaloneBots: Bool {
-        !directHermesCredentials.isEmpty || snapshot.bots.contains(where: \.isStandaloneWeb)
+        !directHermesCredentials.isEmpty || !directOpenClawCredentials.isEmpty || snapshot.bots.contains(where: \.isStandaloneWeb)
+    }
+
+    /// The OpenClaw gateway credential this phone holds for a bot (phone-added, or set up by the desktop).
+    public func openClawCredential(for bot: SyncedBot) -> DirectOpenClawCredential? {
+        guard bot.platformId == .openClaw else { return nil }
+        return directOpenClawCredentials.first { $0.botId == bot.id || $0.accountId == bot.activeAccountId }
+    }
+
+    /// The credential to use right now: phone-added bots always go direct; desktop
+    /// bots go direct only while the desktop cannot be reached.
+    public func directOpenClawActive(for bot: SyncedBot) -> DirectOpenClawCredential? {
+        guard let cred = openClawCredential(for: bot), cred.deviceToken != nil || !cred.isViaDesktop else { return nil }
+        if cred.isViaDesktop && connectionState.isBridgeConnected { return nil }
+        return cred
     }
 
     public func directCredential(for bot: SyncedBot) -> DirectHermesCredential? {
@@ -95,6 +126,7 @@ public final class BotArkStore {
 
     public func canSend(to bot: SyncedBot) -> Bool {
         if bot.isStandaloneWeb { return true }
+        if directOpenClawActive(for: bot) != nil { return true }
         if connectionState.isBridgeConnected { return true }
         return directCredential(for: bot) != nil
     }
@@ -102,6 +134,10 @@ public final class BotArkStore {
     public func transportSummary(for bot: SyncedBot) -> String {
         if bot.isStandaloneWeb {
             return String(localized: "Direct Connection from This Device")
+        }
+        if let cred = directOpenClawActive(for: bot) {
+            let host = URL(string: cred.gatewayUrl)?.host ?? cred.gatewayUrl
+            return String.localizedStringWithFormat(String(localized: "Direct to OpenClaw gateway %@"), host)
         }
         if case .connected(let hostName, _) = connectionState {
             return String.localizedStringWithFormat(String(localized: "Connected through %@"), hostName)
@@ -115,6 +151,11 @@ public final class BotArkStore {
     // MARK: - Zero-Server QR Pairing
 
     public func pair(withUri rawUri: String) async {
+        if PairingPayload.parse(rawUri) == nil, let setup = OpenClawSetupCode.parse(rawUri) {
+            lastError = nil
+            pendingOpenClawSetup = setup
+            return
+        }
         guard let payload = PairingPayload.parse(rawUri) else {
             lastError = String(localized: "Invalid QR code. Scan the pairing code in Link’s desktop Mobile Sync settings.")
             return
@@ -134,6 +175,7 @@ public final class BotArkStore {
             applySnapshot(initialSnapshot)
             connectionState = .connected(hostName: info.hostName, activeHost: info.activeHost)
             openLiveSocket(for: info)
+            Task { await provisionDesktopOpenClaw(); await requestDesktopHistoryRefresh() }
             if ProcessInfo.processInfo.environment["BOTARK_TEST_PAIR_URI"] == nil {
                 requestNotificationPermission()
             }
@@ -169,6 +211,7 @@ public final class BotArkStore {
                 reconnectAttempt = 0
                 connectionState = .connected(hostName: desktop.hostName, activeHost: best)
                 openLiveSocket(for: desktop)
+                Task { await provisionDesktopOpenClaw(); await requestDesktopHistoryRefresh() }
                 return
             } catch DesktopBridgeError.unauthorized {
                 lastError = DesktopBridgeError.unauthorized.localizedDescription
@@ -201,7 +244,7 @@ public final class BotArkStore {
         try? FileManager.default.removeItem(at: Self.cacheUrl)
     }
 
-    // MARK: - Encrypted AirDrop Offline Bundle Import (.botark-sync)
+    // MARK: - Encrypted AirDrop Offline Bundle Import (.link-sync; older .botark-sync files work too)
 
     public func importOfflineBundle(fileData: Data, transferKey: String) throws {
         let outer = try JSONDecoder().decode(OfflineSyncOuterBundle.self, from: fileData)
@@ -221,6 +264,9 @@ public final class BotArkStore {
 
     public func addStandaloneHermes(name: String, baseUrl: String, apiKey: String?, model: String?) async throws {
         let normalizedUrl = DirectHermesClient.normalizeBaseUrl(baseUrl)
+        if let existing = desktopHermesBot(forBaseUrl: normalizedUrl) {
+            throw DirectHermesError.httpError(409, String.localizedStringWithFormat(String(localized: "“%@” from your computer already uses this Hermes server and works offline too."), existing.name))
+        }
         let (_, defaultModel) = try await directHermes.probe(baseUrl: normalizedUrl, apiKey: apiKey)
         let finalModel = (model?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? model!.trimmingCharacters(in: .whitespacesAndNewlines) : defaultModel
 
@@ -267,6 +313,227 @@ public final class BotArkStore {
         )
         snapshot.messages[botId] = []
         saveCacheToDisk()
+    }
+
+    // MARK: - Standalone OpenClaw Gateway (No Computer Needed)
+
+    /// Pairs this phone with an OpenClaw gateway and adds a bot for it. Pass either a
+    /// setup code's bootstrap token (`openclaw qr`) or the gateway token. Throws
+    /// `DirectOpenClawError.pairingRequired` until the gateway owner approves the
+    /// device; calling again with the same inputs retries.
+    public func addStandaloneOpenClaw(name: String, gatewayUrl: String, sharedToken: String?, bootstrapToken: String?) async throws {
+        let url = DirectOpenClawClient.normalizeGatewayUrl(gatewayUrl)
+        guard DirectOpenClawClient.isAcceptableGatewayUrl(url) else {
+            throw DirectOpenClawError.invalidUrl(url)
+        }
+        let suffix = UUID().uuidString.prefix(8).lowercased()
+        let accountId = "acc_ios_openclaw_\(suffix)"
+        let botId = "bot_ios_openclaw_\(suffix)"
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayName = trimmed.isEmpty ? "OpenClaw" : trimmed
+        var cred = DirectOpenClawCredential(
+            accountId: accountId,
+            botId: botId,
+            botName: displayName,
+            gatewayUrl: url,
+            deviceToken: nil,
+            sharedToken: sharedToken?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            bootstrapToken: bootstrapToken?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            sessionKey: "link-ios-\(suffix)"
+        )
+        let hello = try await directOpenClaw.verify(credential: cred)
+        if let token = hello.deviceToken, !token.isEmpty {
+            // The device token replaces the bearer secret used for the first sign-in.
+            cred.deviceToken = token
+            cred.sharedToken = nil
+            cred.bootstrapToken = nil
+        }
+        directOpenClawCredentials.append(cred)
+        KeychainStore.saveDirectOpenClawCredentials(directOpenClawCredentials)
+
+        let groupId: String
+        if let firstGroup = snapshot.groups.first {
+            groupId = firstGroup.id
+        } else {
+            groupId = SyncedGroup.standaloneDefault.id
+            snapshot.groups.append(.standaloneDefault)
+        }
+        snapshot.accounts[accountId] = SyncedAccount(
+            id: accountId,
+            platformId: .openClaw,
+            displayName: displayName,
+            handle: URL(string: url)?.host ?? url,
+            status: .online
+        )
+        snapshot.bots.insert(
+            SyncedBot(
+                id: botId,
+                platformId: .openClaw,
+                name: displayName,
+                avatarShape: "clover",
+                avatarColor: "orange",
+                groupId: groupId,
+                activeAccountId: accountId
+            ),
+            at: 0
+        )
+        snapshot.messages[botId] = []
+        saveCacheToDisk()
+    }
+
+    // MARK: - Desktop-Provisioned OpenClaw (set up automatically on pairing)
+
+    /// For each OpenClaw account on the paired desktop, gets this phone its own
+    /// gateway device token: the desktop mints a short-lived setup code and approves
+    /// this phone's pairing request, so the user scans and approves nothing.
+    public func provisionDesktopOpenClaw() async {
+        guard !openClawProvisioning, let desktop = pairedDesktop, connectionState.isBridgeConnected else { return }
+        var seen = Set<String>()
+        let targets = snapshot.bots.filter { bot in
+            guard bot.platformId == .openClaw, !bot.id.hasPrefix("bot_ios_"), seen.insert(bot.activeAccountId).inserted else { return false }
+            return directOpenClawCredentials.first(where: { $0.accountId == bot.activeAccountId })?.deviceToken == nil
+        }
+        guard !targets.isEmpty else { return }
+        openClawProvisioning = true
+        defer { openClawProvisioning = false }
+        let deviceId = OpenClawDeviceIdentity.deviceId(OpenClawDeviceIdentity.load())
+
+        for bot in targets {
+            let accountId = bot.activeAccountId
+            do {
+                let setup = try await bridge.provisionOpenClaw(desktop: desktop, accountId: accountId, deviceId: deviceId, action: "setup")
+                guard let url = setup["gatewayUrl"] as? String, let boot = setup["bootstrapToken"] as? String else {
+                    throw DirectOpenClawError.rejected(code: "BAD_SETUP", message: "The desktop returned no setup code")
+                }
+                var cred = DirectOpenClawCredential(
+                    accountId: accountId,
+                    botId: bot.id,
+                    botName: bot.name,
+                    gatewayUrl: url,
+                    deviceToken: nil,
+                    sharedToken: nil,
+                    bootstrapToken: boot,
+                    sessionKey: "link-ios-\(bot.id)",
+                    viaDesktop: true
+                )
+                var hello: DirectOpenClawClient.HelloResult?
+                for attempt in 0..<4 {
+                    do {
+                        hello = try await directOpenClaw.verify(credential: cred)
+                        break
+                    } catch DirectOpenClawError.pairingRequired {
+                        // The request now exists on the gateway; let the desktop approve exactly this device.
+                        let approved = try await bridge.provisionOpenClaw(desktop: desktop, accountId: accountId, deviceId: deviceId, action: "approve")
+                        if approved["approved"] as? Bool != true, attempt == 3 {
+                            throw DirectOpenClawError.pairingRequired(requestId: nil)
+                        }
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    } catch let error as DirectOpenClawError where error == .timeout || attempt < 3 && error.isClosed {
+                        // A handshake can stall right around the approval; try again.
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    }
+                }
+                guard let token = hello?.deviceToken, !token.isEmpty else {
+                    throw DirectOpenClawError.rejected(code: "NO_TOKEN", message: "The gateway issued no device token")
+                }
+                cred.deviceToken = token
+                cred.bootstrapToken = nil
+                directOpenClawCredentials.removeAll { $0.accountId == accountId }
+                directOpenClawCredentials.append(cred)
+                propagateOpenClawToken(gatewayUrl: cred.gatewayUrl, token: token)
+                KeychainStore.saveDirectOpenClawCredentials(directOpenClawCredentials)
+                openClawProvisionErrors.removeValue(forKey: accountId)
+            } catch {
+                openClawProvisionErrors[accountId] = error.localizedDescription
+            }
+        }
+    }
+
+    /// Forgets a gateway credential (the bot itself stays). Desktop bots are set up again on the next connect.
+    public func removeOpenClawCredential(accountId: String) {
+        directOpenClawCredentials.removeAll { $0.accountId == accountId }
+        KeychainStore.saveDirectOpenClawCredentials(directOpenClawCredentials)
+    }
+
+    private func updateOpenClawDeviceToken(accountId: String, token: String?) {
+        guard let token, !token.isEmpty,
+              let idx = directOpenClawCredentials.firstIndex(where: { $0.accountId == accountId }),
+              directOpenClawCredentials[idx].deviceToken != token else { return }
+        directOpenClawCredentials[idx].deviceToken = token
+        directOpenClawCredentials[idx].sharedToken = nil
+        directOpenClawCredentials[idx].bootstrapToken = nil
+        propagateOpenClawToken(gatewayUrl: directOpenClawCredentials[idx].gatewayUrl, token: token)
+        KeychainStore.saveDirectOpenClawCredentials(directOpenClawCredentials)
+    }
+
+    /// Every bot on one gateway shares this phone's single device identity, so a
+    /// freshly issued device token replaces the older one on all of them.
+    private func propagateOpenClawToken(gatewayUrl: String, token: String) {
+        for i in directOpenClawCredentials.indices where directOpenClawCredentials[i].gatewayUrl == gatewayUrl {
+            directOpenClawCredentials[i].deviceToken = token
+            directOpenClawCredentials[i].sharedToken = nil
+            directOpenClawCredentials[i].bootstrapToken = nil
+        }
+    }
+
+    private func sendDirectOpenClaw(cred: DirectOpenClawCredential, bot: SyncedBot, text: String, clientMsgId: String) {
+        if cred.isViaDesktop { directAwaySyncBots.insert(bot.id) }
+        markMessageDelivery(botId: bot.id, messageId: clientMsgId, delivery: "sent", error: nil)
+        typingByBotId[bot.id] = true
+        activeDirectTasks[bot.id]?.cancel()
+        activeDirectTasks[bot.id] = Task {
+            do {
+                let result = try await directOpenClaw.streamChat(
+                    credential: cred,
+                    text: text,
+                    onDelta: { [weak self] msgId, partial, tools in
+                        Task { @MainActor in
+                            self?.appendOrUpdateMessage(
+                                botId: bot.id,
+                                message: SyncedMessage(
+                                    id: msgId,
+                                    botId: bot.id,
+                                    accountId: bot.activeAccountId,
+                                    role: "bot",
+                                    text: partial,
+                                    createdAt: Date().timeIntervalSince1970 * 1000,
+                                    tools: tools.isEmpty ? nil : tools
+                                )
+                            )
+                        }
+                    },
+                    onApproval: { [weak self] approvals in
+                        Task { @MainActor in
+                            self?.snapshot.approvals[bot.activeAccountId] = approvals
+                            if let first = approvals.last {
+                                self?.postLocalNotification(title: String.localizedStringWithFormat(String(localized: "%@ Needs Approval"), bot.name), body: first.title)
+                            }
+                        }
+                    }
+                )
+                self.updateOpenClawDeviceToken(accountId: cred.accountId, token: result.deviceToken)
+                self.appendOrUpdateMessage(
+                    botId: bot.id,
+                    message: SyncedMessage(
+                        id: result.messageId,
+                        botId: bot.id,
+                        accountId: bot.activeAccountId,
+                        role: "bot",
+                        text: result.finalText,
+                        createdAt: Date().timeIntervalSince1970 * 1000,
+                        tools: result.tools.isEmpty ? nil : result.tools
+                    )
+                )
+                self.typingByBotId[bot.id] = false
+                self.saveCacheToDisk()
+            } catch {
+                self.typingByBotId[bot.id] = false
+                self.snapshot.approvals[bot.activeAccountId] = []
+                if error is CancellationError { return }
+                self.markMessageDelivery(botId: bot.id, messageId: clientMsgId, delivery: "failed", error: error.localizedDescription)
+                self.lastError = error.localizedDescription
+            }
+        }
     }
 
     @discardableResult
@@ -321,6 +588,10 @@ public final class BotArkStore {
         snapshot.messages.removeValue(forKey: botId)
         directHermesCredentials.removeAll { $0.botId == botId || $0.accountId == removed.activeAccountId }
         KeychainStore.saveDirectHermesCredentials(directHermesCredentials)
+        if directOpenClawCredentials.contains(where: { $0.botId == botId || $0.accountId == removed.activeAccountId }) {
+            directOpenClawCredentials.removeAll { $0.botId == botId || $0.accountId == removed.activeAccountId }
+            KeychainStore.saveDirectOpenClawCredentials(directOpenClawCredentials)
+        }
         saveCacheToDisk()
     }
 
@@ -359,6 +630,16 @@ public final class BotArkStore {
             delivery: "sending",
             media: optimisticMedia
         )
+        // Phone-side OpenClaw bots always go straight to their gateway; desktop ones only when the desktop is away.
+        if let cred = directOpenClawActive(for: bot) {
+            appendOrUpdateMessage(botId: bot.id, message: userMsg)
+            if !attachments.isEmpty {
+                markMessageDelivery(botId: bot.id, messageId: clientMsgId, delivery: "failed", error: String(localized: "A desktop connection is required to send photos or videos."))
+                return
+            }
+            sendDirectOpenClaw(cred: cred, bot: bot, text: trimmed, clientMsgId: clientMsgId)
+            return
+        }
         if let desktop = pairedDesktop, connectionState.isBridgeConnected {
             userMsg.isLocalRelayMessage = true
             appendOrUpdateMessage(botId: bot.id, message: userMsg)
@@ -391,6 +672,7 @@ public final class BotArkStore {
 
         // Path 2: Standalone Direct Hermes SSE (computer asleep / away!)
         if let cred = directCredential(for: bot) {
+            if !bot.id.hasPrefix("bot_ios_") { directAwaySyncBots.insert(bot.id) }
             markMessageDelivery(botId: bot.id, messageId: clientMsgId, delivery: "sent", error: nil)
             typingByBotId[bot.id] = true
             activeDirectTasks[bot.id]?.cancel()
@@ -461,6 +743,14 @@ public final class BotArkStore {
 
     public func stopGeneration(for bot: SyncedBot) {
         typingByBotId[bot.id] = false
+        if let cred = directOpenClawActive(for: bot) {
+            let client = directOpenClaw
+            Task {
+                await client.abort(accountId: cred.accountId, sessionKey: cred.sessionKey)
+                await MainActor.run { self.activeDirectTasks[bot.id]?.cancel(); self.activeDirectTasks.removeValue(forKey: bot.id) }
+            }
+            return
+        }
         activeDirectTasks[bot.id]?.cancel()
         activeDirectTasks.removeValue(forKey: bot.id)
         if let desktop = pairedDesktop, connectionState.isBridgeConnected {
@@ -483,8 +773,12 @@ public final class BotArkStore {
     }
 
     public var canCreateRooms: Bool {
-        connectionState.isBridgeConnected &&
-        desktopCapabilities.contains(DesktopBridgeClient.roomCreateCapability)
+        connectionState.isBridgeConnected && desktopSupportsRoomCreation
+    }
+
+    /// The paired desktop can create rooms (whether or not it is reachable right now).
+    public var desktopSupportsRoomCreation: Bool {
+        pairedDesktop != nil && desktopCapabilities.contains(DesktopBridgeClient.roomCreateCapability)
     }
 
     /// Synced desktop bots eligible for new collaboration rooms: excludes Orca
@@ -669,6 +963,16 @@ public final class BotArkStore {
             list.removeAll { $0.id == item.approval.id }
             snapshot.approvals[item.accountId] = list
         }
+        if item.platformId == .openClaw,
+           directOpenClawCredentials.contains(where: { $0.accountId == item.accountId }),
+           await directOpenClaw.hasLiveTurn(accountId: item.accountId) {
+            do {
+                try await directOpenClaw.decideApproval(accountId: item.accountId, approvalId: item.approval.id, decision: decision)
+            } catch {
+                lastError = error.localizedDescription
+            }
+            return
+        }
         if let desktop = pairedDesktop, connectionState.isBridgeConnected {
             do {
                 try await bridge.decideApproval(
@@ -806,8 +1110,73 @@ public final class BotArkStore {
                 }
             }
         }
+        carryDirectAwayMessages(into: &merged)
         self.snapshot = merged
+        mergeDuplicateStandaloneHermes()
         saveCacheToDisk()
+    }
+
+    // MARK: - Hermes: one bot per server
+
+    /// The desktop Hermes bot whose synced direct credential points at this server.
+    private func desktopHermesBot(forBaseUrl url: String) -> SyncedBot? {
+        let target = DirectHermesClient.normalizeBaseUrl(url).lowercased()
+        return snapshot.bots.first { bot in
+            guard bot.platformId == .hermes, !bot.id.hasPrefix("bot_ios_"),
+                  let cred = directHermesCredentials.first(where: { $0.accountId == bot.activeAccountId }) else { return false }
+            return DirectHermesClient.normalizeBaseUrl(cred.baseUrl).lowercased() == target
+        }
+    }
+
+    /// A phone-added Hermes bot for a server the desktop's bot already covers is the
+    /// same agent twice: drop the phone copy (its chats stay on the Hermes server).
+    private func mergeDuplicateStandaloneHermes() {
+        let duplicates = snapshot.bots.filter { bot in
+            guard bot.platformId == .hermes, bot.id.hasPrefix("bot_ios_"),
+                  let cred = directHermesCredentials.first(where: { $0.accountId == bot.activeAccountId || $0.botId == bot.id }) else { return false }
+            return desktopHermesBot(forBaseUrl: cred.baseUrl) != nil
+        }
+        guard !duplicates.isEmpty else { return }
+        for bot in duplicates {
+            snapshot.bots.removeAll { $0.id == bot.id }
+            snapshot.accounts.removeValue(forKey: bot.activeAccountId)
+            snapshot.messages.removeValue(forKey: bot.id)
+            snapshot.approvals.removeValue(forKey: bot.activeAccountId)
+            directHermesCredentials.removeAll { $0.botId == bot.id || $0.accountId == bot.activeAccountId }
+        }
+        KeychainStore.saveDirectHermesCredentials(directHermesCredentials)
+    }
+
+    /// Keeps messages exchanged directly (desktop away) until the desktop's snapshot
+    /// contains them, matched by role and text since the two sides use different ids.
+    private func carryDirectAwayMessages(into merged: inout WorkspaceSnapshot) {
+        guard !directAwaySyncBots.isEmpty else { return }
+        var stillPending = Set<String>()
+        for botId in directAwaySyncBots {
+            guard merged.bots.contains(where: { $0.id == botId }) else { continue }
+            let incoming = merged.messages[botId, default: []]
+            let incomingIds = Set(incoming.map(\.id))
+            let incomingKeys = Set(incoming.map { "\($0.role)|\($0.text.trimmingCharacters(in: .whitespacesAndNewlines))" })
+            let missing = snapshot.messages[botId, default: []].filter {
+                !$0.isLocalRelayMessage && !incomingIds.contains($0.id)
+                    && !incomingKeys.contains("\($0.role)|\($0.text.trimmingCharacters(in: .whitespacesAndNewlines))")
+                    && !$0.text.isEmpty
+            }
+            if !missing.isEmpty {
+                merged.messages[botId, default: []].append(contentsOf: missing)
+                merged.messages[botId]?.sort { $0.createdAt < $1.createdAt }
+                stillPending.insert(botId)
+            }
+        }
+        directAwaySyncBots = stillPending
+    }
+
+    /// After reconnecting, have the desktop pull what the phone said to gateways directly.
+    private func requestDesktopHistoryRefresh() async {
+        guard let desktop = pairedDesktop, connectionState.isBridgeConnected else { return }
+        for botId in directAwaySyncBots {
+            _ = await bridge.refreshHistory(desktop: desktop, botId: botId)
+        }
     }
 
     private func mergeDirectHermesCredentials(_ incoming: [DirectHermesCredential]) {

@@ -370,3 +370,7 @@ export function createKiroAdapter(): PlatformAdapter {
 export function createClaudeCodeAdapter(): PlatformAdapter {
   return new AcpAdapter({ id: 'claude-code', name: 'Claude Code' })
 }
+
+export function createOpenClawAdapter(): PlatformAdapter {
+  return new AcpAdapter({ id: 'openclaw', name: 'OpenClaw' })
+}

@@ -3,11 +3,11 @@
  *
  * Runs strictly inside BotArk Desktop (opt-in, no cloud relay server):
  * - Discovers LAN Wi-Fi & Tailscale IPv4 addresses automatically
- * - Issues short-lived 256-bit QR pairing tokens (`botark://pair?...`)
+ * - Issues short-lived 256-bit QR pairing tokens (`link://pair?...`)
  * - Authenticates paired iOS devices with SHA-256 hashed Bearer tokens stored in `mobile-sync-devices.json` (`0600`)
  * - Streams live workspace snapshots, message deltas, tool calls, typing, status & approvals over WebSocket
  * - Relays iOS user sends / stop / new-session / approval decisions into BotArk Desktop's native adapters
- * - Optionally exports AES-256-GCM encrypted Hermes direct-connect credentials (or standalone `.botark-sync` AirDrop bundle)
+ * - Optionally exports AES-256-GCM encrypted Hermes direct-connect credentials (or standalone `.link-sync` AirDrop bundle)
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { hostname, networkInterfaces } from 'node:os'
@@ -19,6 +19,7 @@ import {
   buildPairingUri,
   MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY,
   MOBILE_SYNC_ACP_PLATFORM_CAPABILITY,
+  MOBILE_SYNC_OPENCLAW_PLATFORM_CAPABILITY,
   MOBILE_SYNC_ROOM_CREATE_CAPABILITY,
   MOBILE_SYNC_SNAPSHOT_PATCH_CAPABILITY,
   ACP_MOBILE_PLATFORM_IDS,
@@ -27,6 +28,7 @@ import {
   validateMobileRoomCreateInput,
   type DirectHermesCredential,
   type MobileBridgeLiveEvent,
+  type MobilePlatformCaps,
   type MobilePlatformId,
   type MobileRelayCommand,
   type MobileRoomCreateCommand,
@@ -37,7 +39,8 @@ import {
   type MobileSyncStateView,
   type MobileWorkspaceSnapshot,
   type MobileWorkspaceSnapshotPatch,
-  type PairedMobileDeviceView
+  type PairedMobileDeviceView,
+  type MobileRelayStatusView
 } from '@shared/mobileSync'
 import { readJsonFile, writeJsonAtomic } from '../jsonFile'
 import {
@@ -76,24 +79,26 @@ interface ClientSocket {
   supportsOrcaPlatform: boolean
   /** Advertised `acp-platform-v1`: decodes `'kiro'` / `'claude-code'`; same rules as Orca. */
   supportsAcpPlatform: boolean
+  /** Advertised `openclaw-platform-v1`: decodes `'openclaw'`; same rules as ACP. */
+  supportsOpenClawPlatform: boolean
   /** Advertised `room-create-v1`: receives desktop server capabilities in snapshots. */
   supportsRoomCreate: boolean
 }
 
 /** Platform capabilities read from an advertised capability set. */
-function platformCapsFrom(caps: Set<string>): {
-  supportsOrcaPlatform: boolean
-  supportsAcpPlatform: boolean
-} {
+function platformCapsFrom(caps: Set<string>): Required<MobilePlatformCaps> {
   return {
     supportsOrcaPlatform: caps.has(MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY),
-    supportsAcpPlatform: caps.has(MOBILE_SYNC_ACP_PLATFORM_CAPABILITY)
+    supportsAcpPlatform: caps.has(MOBILE_SYNC_ACP_PLATFORM_CAPABILITY),
+    supportsOpenClawPlatform: caps.has(MOBILE_SYNC_OPENCLAW_PLATFORM_CAPABILITY)
   }
 }
 
 /** Cache/encoding key for a client's platform capabilities. */
-function clientPlatformKind(caps: { supportsOrcaPlatform: boolean; supportsAcpPlatform: boolean }): string {
-  return `${caps.supportsOrcaPlatform ? 'orca' : 'no-orca'}+${caps.supportsAcpPlatform ? 'acp' : 'no-acp'}`
+function clientPlatformKind(caps: MobilePlatformCaps): string {
+  return `${caps.supportsOrcaPlatform ? 'orca' : 'no-orca'}+${caps.supportsAcpPlatform ? 'acp' : 'no-acp'}+${
+    caps.supportsOpenClawPlatform ? 'openclaw' : 'no-openclaw'
+  }`
 }
 
 /** Parses a `caps=a,b` query value into a capability set. */
@@ -147,6 +152,15 @@ export interface MobileSyncServerOptions {
   heartbeatIntervalMs?: number
   refreshSnapshot?: () => Promise<void>
   onStateChange?: (state: MobileSyncStateView) => void
+  /** Relay origins from the in-app relay setting, advertised after the LAN hosts. */
+  /** Desktop OpenClaw account -> direct phone access (setup code / approve the phone's device). */
+  onOpenClawProvision?: (request: {
+    accountId: string
+    deviceId: string
+    action: 'setup' | 'approve'
+  }) => Promise<{ ok: true; [key: string]: unknown } | { ok: false; status: number; message: string }>
+  relayOrigins?: () => string[]
+  relayStatus?: () => MobileRelayStatusView
 }
 
 export const MOBILE_SEND_UNCONFIRMED = {
@@ -221,9 +235,13 @@ export function parseRelayOrigins(raw: string | undefined): string[] {
   return out
 }
 
-/** LAN hosts first (phones prefer the fastest responder), then configured relays. */
-export function discoverPairingHosts(env: NodeJS.ProcessEnv = process.env): string[] {
-  return [...discoverReachableLanHosts(), ...parseRelayOrigins(env[MOBILE_SYNC_RELAY_ENV])]
+/**
+ * LAN hosts first (phones prefer the fastest responder), then relays: the
+ * in-app relay setting, then the LINK_MOBILE_SYNC_RELAY_URL env fallback.
+ */
+export function discoverPairingHosts(env: NodeJS.ProcessEnv = process.env, relayOrigins: string[] = []): string[] {
+  const relays = [...relayOrigins, ...parseRelayOrigins(env[MOBILE_SYNC_RELAY_ENV])]
+  return [...discoverReachableLanHosts(), ...relays.filter((r, i) => relays.indexOf(r) === i)]
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
@@ -392,6 +410,7 @@ export class MobileSyncServer {
       pairUri,
       pairExpiresAtMs: this.pairExpiresAtMs,
       includeDirectCredentials: this.includeDirectCredentials,
+      relay: this.options.relayStatus?.(),
       devices
     }
   }
@@ -412,7 +431,7 @@ export class MobileSyncServer {
 
   private async startListening(): Promise<MobileSyncStateView> {
     if (this.server && this.port) {
-      this.hosts = discoverPairingHosts()
+      this.hosts = this.pairingHosts()
       if (!this.pairToken || !this.pairExpiresAtMs || Date.now() > this.pairExpiresAtMs) {
         this.rotatePairingSecretsInternal()
       }
@@ -420,7 +439,7 @@ export class MobileSyncServer {
       return this.getState()
     }
 
-    this.hosts = discoverPairingHosts()
+    this.hosts = this.pairingHosts()
     this.rotatePairingSecretsInternal()
 
     const preferredPort = this.options.defaultPort ?? DEFAULT_PORT
@@ -454,6 +473,7 @@ export class MobileSyncServer {
             supportsSnapshotPatch: caps.has(MOBILE_SYNC_SNAPSHOT_PATCH_CAPABILITY),
             supportsOrcaPlatform: caps.has(MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY),
             supportsAcpPlatform: caps.has(MOBILE_SYNC_ACP_PLATFORM_CAPABILITY),
+            supportsOpenClawPlatform: caps.has(MOBILE_SYNC_OPENCLAW_PLATFORM_CAPABILITY),
             supportsRoomCreate: caps.has(MOBILE_SYNC_ROOM_CREATE_CAPABILITY)
           })
         })
@@ -533,8 +553,19 @@ export class MobileSyncServer {
     return this.getState()
   }
 
+  private pairingHosts(): string[] {
+    return discoverPairingHosts(process.env, this.options.relayOrigins?.() ?? [])
+  }
+
+  /** Re-reads pairing hosts (e.g. after the relay setting changed) without rotating secrets. */
+  refreshPairingHosts(): MobileSyncStateView {
+    if (this.server && this.port) this.hosts = this.pairingHosts()
+    this.emitState()
+    return this.getState()
+  }
+
   rotatePairing(): MobileSyncStateView {
-    this.hosts = discoverPairingHosts()
+    this.hosts = this.pairingHosts()
     this.rotatePairingSecretsInternal()
     this.emitState()
     return this.getState()
@@ -615,11 +646,8 @@ export class MobileSyncServer {
    * Snapshot as a client may see it: Orca stripped unless it advertised
    * `orca-platform-v1`, Kiro CLI / Claude Code unless it advertised `acp-platform-v1`.
    */
-  private snapshotForClient(caps: {
-    supportsOrcaPlatform: boolean
-    supportsAcpPlatform: boolean
-  }): MobileWorkspaceSnapshot {
-    if (caps.supportsOrcaPlatform && caps.supportsAcpPlatform) return this.latestSnapshot
+  private snapshotForClient(caps: MobilePlatformCaps): MobileWorkspaceSnapshot {
+    if (caps.supportsOrcaPlatform && caps.supportsAcpPlatform && caps.supportsOpenClawPlatform) return this.latestSnapshot
     const key = clientPlatformKind(caps)
     const cached = this.filteredSnapshotCache.get(key)
     if (cached?.source === this.latestSnapshot) return cached.filtered
@@ -673,23 +701,26 @@ export class MobileSyncServer {
    */
   private patchSafeFor(client: ClientSocket): boolean {
     if (!client.supportsOrcaPlatform) return false
-    if (client.supportsAcpPlatform) return true
-    return !this.snapshotHasAcpEntries()
+    if (!client.supportsAcpPlatform && this.snapshotHasEntries('acp', ACP_MOBILE_PLATFORM_IDS)) return false
+    if (!client.supportsOpenClawPlatform && this.snapshotHasEntries('openclaw', ['openclaw'])) return false
+    return true
   }
 
-  private acpPresenceCache: { source: MobileWorkspaceSnapshot; present: boolean } | undefined
+  private presenceCache = new Map<string, { source: MobileWorkspaceSnapshot; present: boolean }>()
 
-  private snapshotHasAcpEntries(): boolean {
+  /** Whether the latest snapshot holds bots, accounts or room members of these platforms. */
+  private snapshotHasEntries(cacheKey: string, ids: readonly MobilePlatformId[]): boolean {
     const snapshot = this.latestSnapshot
-    if (this.acpPresenceCache?.source === snapshot) return this.acpPresenceCache.present
-    const acp = new Set<MobilePlatformId>(ACP_MOBILE_PLATFORM_IDS)
+    const cached = this.presenceCache.get(cacheKey)
+    if (cached?.source === snapshot) return cached.present
+    const acp = new Set<MobilePlatformId>(ids)
     const present =
       snapshot.bots.some((bot) => acp.has(bot.platformId)) ||
       Object.values(snapshot.accounts).some((account) => acp.has(account.platformId)) ||
       (snapshot.rooms ?? []).some((room) =>
         room.members.some((member) => member.platformId !== undefined && acp.has(member.platformId))
       )
-    this.acpPresenceCache = { source: snapshot, present }
+    this.presenceCache.set(cacheKey, { source: snapshot, present })
     return present
   }
 
@@ -775,6 +806,7 @@ export class MobileSyncServer {
       supportsSnapshotPatch?: boolean
       supportsOrcaPlatform?: boolean
       supportsAcpPlatform?: boolean
+      supportsOpenClawPlatform?: boolean
       supportsRoomCreate?: boolean
     } = {}
   ): Promise<void> {
@@ -785,6 +817,7 @@ export class MobileSyncServer {
       supportsSnapshotPatch: Boolean(capabilities.supportsSnapshotPatch),
       supportsOrcaPlatform: Boolean(capabilities.supportsOrcaPlatform),
       supportsAcpPlatform: Boolean(capabilities.supportsAcpPlatform),
+      supportsOpenClawPlatform: Boolean(capabilities.supportsOpenClawPlatform),
       supportsRoomCreate: Boolean(capabilities.supportsRoomCreate)
     }
     ws.on('error', () => this.dropSocket(ws))
@@ -823,6 +856,13 @@ export class MobileSyncServer {
             !client.supportsAcpPlatform
           ) {
             client.supportsAcpPlatform = true
+            upgraded = true
+          }
+          if (
+            msg.capabilities.includes(MOBILE_SYNC_OPENCLAW_PLATFORM_CAPABILITY) &&
+            !client.supportsOpenClawPlatform
+          ) {
+            client.supportsOpenClawPlatform = true
             upgraded = true
           }
           if (
@@ -880,7 +920,7 @@ export class MobileSyncServer {
   }
 
   /**
-   * Build an AES-256-GCM encrypted offline transfer bundle (`.botark-sync`)
+   * Build an AES-256-GCM encrypted offline transfer bundle (`.link-sync`)
    * so users can AirDrop it directly to BotArk iOS without even needing the same Wi-Fi LAN.
    */
   createOfflineEncryptedBundle(): { bundleJson: string; transferKey: string; fingerprint: string } {
@@ -1109,6 +1149,41 @@ export class MobileSyncServer {
         } else {
           sendJson(res, 200, { ok: true, messageId: result.messageId, acceptedAt: Date.now() })
         }
+        return
+      }
+
+      if (method === 'POST' && pathname === '/api/mobile/v1/openclaw/provision') {
+        if (!this.devices.has(device.deviceId) || !this.server) {
+          sendJson(res, 401, { ok: false, message: '设备未授权或已被电脑端移除' })
+          return
+        }
+        // Same switch as the Hermes credentials: direct access is opt-out from the desktop.
+        if (!this.includeDirectCredentials || !this.options.onOpenClawProvision) {
+          sendJson(res, 403, { ok: false, message: 'Direct access is turned off on the desktop' })
+          return
+        }
+        const body = await readJsonBody(req)
+        const accountId = typeof body['accountId'] === 'string' ? body['accountId'] : ''
+        const gatewayDeviceId = typeof body['deviceId'] === 'string' ? body['deviceId'].toLowerCase() : ''
+        const action = body['action'] === 'approve' ? 'approve' : body['action'] === 'setup' ? 'setup' : null
+        if (!accountId || !action) {
+          sendJson(res, 400, { ok: false, message: 'accountId and action are required' })
+          return
+        }
+        const result = await this.options.onOpenClawProvision({ accountId, deviceId: gatewayDeviceId, action })
+        if (result.ok) sendJson(res, 200, result)
+        else sendJson(res, result.status, { ok: false, message: result.message })
+        return
+      }
+
+      const refreshMatch = /^\/api\/mobile\/v1\/bots\/([^/]+)\/refresh-history$/.exec(pathname)
+      if (method === 'POST' && refreshMatch) {
+        if (!this.devices.has(device.deviceId) || !this.server) {
+          sendJson(res, 401, { ok: false, message: '设备未授权或已被电脑端移除' })
+          return
+        }
+        this.options.onCommand?.({ kind: 'refreshHistory', botId: decodeURIComponent(refreshMatch[1]!) })
+        sendJson(res, 200, { ok: true })
         return
       }
 

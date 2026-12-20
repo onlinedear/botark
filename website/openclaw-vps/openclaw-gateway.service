@@ -1,0 +1,35 @@
+[Unit]
+Description=OpenClaw Gateway (for Link)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=openclaw
+Group=openclaw
+WorkingDirectory=/opt/openclaw
+# Secrets (OPENCLAW_GATEWAY_TOKEN, MAGPIE_API_KEY) live in this 0600 file owned by openclaw.
+EnvironmentFile=/opt/openclaw/openclaw.env
+Environment=OPENCLAW_STATE_DIR=/opt/openclaw/state
+Environment=OPENCLAW_HIDE_BANNER=1
+Environment=HOME=/opt/openclaw
+Environment=PATH=/opt/openclaw/node/bin:/opt/openclaw/npm/bin:/usr/local/bin:/usr/bin:/bin
+# Loopback only: the public entry is Caddy at wss://link.cn.com/openclaw.
+ExecStart=/opt/openclaw/npm/bin/openclaw gateway run --port 18789 --bind loopback --auth token
+Restart=on-failure
+RestartSec=5
+# Hardening: the agent's tools run as this unprivileged user and can only write its own tree.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/openclaw
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=3G
+
+[Install]
+WantedBy=multi-user.target

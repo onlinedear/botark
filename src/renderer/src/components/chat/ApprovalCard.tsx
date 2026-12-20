@@ -173,7 +173,7 @@ function Card({
 
 /** Pending Muse, Grok Bot or local ACP agent permission requests for the bot's active account, shown above the composer. */
 /** Platforms whose pending tool approvals render as chat cards. */
-export type ApprovalCardPlatform = 'meta-muse' | 'grok' | 'kiro' | 'claude-code'
+export type ApprovalCardPlatform = 'meta-muse' | 'grok' | 'kiro' | 'claude-code' | 'openclaw'
 
 export function supportsApprovalCards(platformId: PlatformId): platformId is ApprovalCardPlatform {
   return platformId === 'meta-muse' || platformId === 'grok' || isAcpPlatform(platformId)

@@ -62,48 +62,6 @@ struct RoomsView: View {
             .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Text(String(localized: "Rooms"))
-                        .font(ArkFont.bold(21))
-                        .tracking(-0.4)
-
-                    LivingPulseDot(
-                        color: store.connectionState.isBridgeConnected ? ArkTheme.emerald : .gray,
-                        size: 6,
-                        animated: store.connectionState.isBridgeConnected
-                    )
-
-                    Spacer()
-
-                    if store.canCreateRooms {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            createRoomSession = CreateRoomSession()
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .frame(width: 34, height: 34)
-                                .background(ArkTheme.surface, in: Circle())
-                                .overlay(Circle().strokeBorder(ArkTheme.hairline, lineWidth: 0.8))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(String(localized: "New Collaboration Room"))
-                    }
-
-                    Button(action: onOpenScanner) {
-                        Image(systemName: "qrcode.viewfinder")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(ArkTheme.onInk)
-                            .frame(width: 34, height: 34)
-                            .background(ArkTheme.ink, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "Scan to Pair"))
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 8)
-                .padding(.bottom, 10)
 
                 if rooms.isEmpty {
                     emptyState
@@ -129,12 +87,38 @@ struct RoomsView: View {
                 }
             }
         }
+        .studioToolbar(actions: listActions) {
+            HStack(spacing: 10) {
+                Text(String(localized: "Rooms"))
+                    .font(ArkFont.bold(21))
+                    .tracking(-0.4)
+                LivingPulseDot(
+                    color: store.connectionState.isBridgeConnected ? ArkTheme.emerald : .gray,
+                    size: 6,
+                    animated: store.connectionState.isBridgeConnected
+                )
+            }
+        }
         .sheet(item: $createRoomSession) { session in
             CreateRoomSheet(store: store) { roomId in
                 onSelectRoom(roomId)
             }
             .id(session.id)
         }
+    }
+
+    private var listActions: [StudioBarAction] {
+        var items: [StudioBarAction] = []
+        // Keep the button in place while the computer is momentarily unreachable,
+        // disabled, rather than making it vanish and reappear (HIG: bar items).
+        if store.desktopSupportsRoomCreation {
+            items.append(StudioBarAction(id: "new", title: String(localized: "New Collaboration Room"), systemImage: "plus", disabled: !store.canCreateRooms) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                createRoomSession = CreateRoomSession()
+            })
+        }
+        items.append(StudioBarAction(id: "scan", title: String(localized: "Scan to Pair"), systemImage: "qrcode.viewfinder", action: onOpenScanner))
+        return items
     }
 
     private var emptyState: some View {
@@ -351,60 +335,6 @@ struct RoomChatView: View {
         let canSend = store.canSendToRooms
 
         return VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 34, height: 34)
-                        .background(ArkTheme.surface, in: Circle())
-                        .overlay(Circle().strokeBorder(ArkTheme.hairline, lineWidth: 0.8))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Back"))
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(room.title)
-                        .font(ArkFont.semibold(14.5))
-                        .lineLimit(1)
-                    Text(headerSubtitle(for: room))
-                        .font(ArkFont.medium(10.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                if room.running {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        store.stopRoom(roomId: room.id)
-                    } label: {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 32, height: 32)
-                            .background(ArkTheme.rose, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "Stop Room"))
-                }
-
-                Button {
-                    showInspector = true
-                } label: {
-                    Image(systemName: "person.2.fill")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .frame(width: 34, height: 34)
-                        .background(ArkTheme.surface, in: Circle())
-                        .overlay(Circle().strokeBorder(ArkTheme.hairline, lineWidth: 0.8))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Members and Tasks"))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
 
             if !room.goal.isEmpty || room.taskCounts.total > 0 {
                 goalStrip(room)
@@ -601,6 +531,32 @@ struct RoomChatView: View {
             .padding(.bottom, 10)
         }
         .background(ArkTheme.canvas.ignoresSafeArea())
+        .studioToolbar(onBack: onBack, actions: roomActions(room)) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(room.title)
+                    .font(ArkFont.semibold(14.5))
+                    .lineLimit(1)
+                Text(headerSubtitle(for: room))
+                    .font(ArkFont.medium(10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: 220, alignment: .leading)
+        }
+    }
+
+    private func roomActions(_ room: SyncedRoom) -> [StudioBarAction] {
+        var items: [StudioBarAction] = []
+        if room.running {
+            items.append(StudioBarAction(id: "stop", title: String(localized: "Stop Room"), systemImage: "stop.fill", tint: ArkTheme.rose) {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                store.stopRoom(roomId: room.id)
+            })
+        }
+        items.append(StudioBarAction(id: "members", title: String(localized: "Members and Tasks"), systemImage: "person.2.fill") {
+            showInspector = true
+        })
+        return items
     }
 
     private func goalStrip(_ room: SyncedRoom) -> some View {
@@ -941,6 +897,7 @@ private struct RoomMessageRow: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
+                .frame(maxWidth: 560, alignment: message.isUser ? .trailing : .leading)
 
                 if !message.isUser { Spacer(minLength: 28) }
             }

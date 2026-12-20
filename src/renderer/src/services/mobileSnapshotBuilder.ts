@@ -242,7 +242,8 @@ const MOBILE_PLATFORM_IDS = new Set<string>([
   'ds-bot',
   'orca',
   'kiro',
-  'claude-code'
+  'claude-code',
+  'openclaw'
 ])
 
 function toMobilePlatformId(platformId: PlatformId): MobilePlatformId | undefined {

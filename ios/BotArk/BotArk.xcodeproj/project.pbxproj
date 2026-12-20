@@ -24,6 +24,11 @@
 		AC99A0A9940C8F36BC566BF0 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D421E4D33505238D2C84C35 /* ChatView.swift */; };
 		B7BC15E33A735EB76595849E /* PlusJakartaSans-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 402DAC420EF39516D2B0DFEB /* PlusJakartaSans-Bold.ttf */; };
 		C6E9D1C77DCF59509D0BF5DC /* BotListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C926A7C489C17FB34A432FA /* BotListView.swift */; };
+		7F4BB124BB046316A65DF2C1 /* AppSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B77370BCE2930E718272E395 /* AppSettingsView.swift */; };
+		D9B8F6C4F515D58AD5445333 /* StudioToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 954BF30276C87D4F056E23A8 /* StudioToolbar.swift */; };
+		FDE9988CE73B33CD4B251FFC /* HeaderToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A50002E1A7E0FBEB489172F /* HeaderToolbar.swift */; };
+		2AFAF64E8A45ECE7634ACB10 /* DirectOpenClawClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F947E2E419ABA8423353339 /* DirectOpenClawClient.swift */; };
+		FA58C21231DE35F97ED6F0DB /* AddStandaloneOpenClawSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 146B790E69BC4D6B35B74E49 /* AddStandaloneOpenClawSheet.swift */; };
 		CFA622F17392323B37B617B9 /* BotArkApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F6463B8194B75E651BD4DE /* BotArkApp.swift */; };
 		D04F5894C92A08315C0D6FD7 /* PlatformBadgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C9998F25E8CAF5F0B3DE9C /* PlatformBadgeView.swift */; };
 		D580144BE2170423305A6792 /* PlusJakartaSans-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CAA085B835C0F97F70897B15 /* PlusJakartaSans-SemiBold.ttf */; };
@@ -65,6 +70,11 @@
 		5789E36DE6128E8D47A28888 /* DirectHermesClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectHermesClient.swift; sourceTree = "<group>"; };
 		6C4071142A7324A7DE5D74F1 /* BotArkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotArkStore.swift; sourceTree = "<group>"; };
 		6C926A7C489C17FB34A432FA /* BotListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotListView.swift; sourceTree = "<group>"; };
+		B77370BCE2930E718272E395 /* AppSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettingsView.swift; sourceTree = "<group>"; };
+		954BF30276C87D4F056E23A8 /* StudioToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioToolbar.swift; sourceTree = "<group>"; };
+		8A50002E1A7E0FBEB489172F /* HeaderToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeaderToolbar.swift; sourceTree = "<group>"; };
+		3F947E2E419ABA8423353339 /* DirectOpenClawClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectOpenClawClient.swift; sourceTree = "<group>"; };
+		146B790E69BC4D6B35B74E49 /* AddStandaloneOpenClawSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddStandaloneOpenClawSheet.swift; sourceTree = "<group>"; };
 		6DAD3586F316948194631689 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		7FAC39B77E6E821846094A99 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8DB46D0A99C6C89AE86D5B70 /* AddStandaloneBotSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddStandaloneBotSheet.swift; sourceTree = "<group>"; };
@@ -86,6 +96,7 @@
 				6C4071142A7324A7DE5D74F1 /* BotArkStore.swift */,
 				3500FCC5FEFFD1300EDAA07E /* DesktopBridgeClient.swift */,
 				5789E36DE6128E8D47A28888 /* DirectHermesClient.swift */,
+				3F947E2E419ABA8423353339 /* DirectOpenClawClient.swift */,
 				6DAD3586F316948194631689 /* KeychainStore.swift */,
 				F3FA2D59707EA72BF86B1743 /* SyncCrypto.swift */,
 			);
@@ -116,9 +127,13 @@
 			isa = PBXGroup;
 			children = (
 				8DB46D0A99C6C89AE86D5B70 /* AddStandaloneBotSheet.swift */,
+				146B790E69BC4D6B35B74E49 /* AddStandaloneOpenClawSheet.swift */,
+				B77370BCE2930E718272E395 /* AppSettingsView.swift */,
 				1D58FAF1BF12C3BADE6AF0C5 /* ApprovalsView.swift */,
 				F6F6463B8194B75E651BD4DE /* BotArkApp.swift */,
 				6C926A7C489C17FB34A432FA /* BotListView.swift */,
+				8A50002E1A7E0FBEB489172F /* HeaderToolbar.swift */,
+				954BF30276C87D4F056E23A8 /* StudioToolbar.swift */,
 				0D421E4D33505238D2C84C35 /* ChatView.swift */,
 				A1C9998F25E8CAF5F0B3DE9C /* PlatformBadgeView.swift */,
 				46B91B7B4B2C0786F1752C45 /* QRScannerView.swift */,
@@ -274,13 +289,18 @@
 			buildActionMask = 2147483647;
 			files = (
 				E537510C0AE7C91BA0C6B302 /* AddStandaloneBotSheet.swift in Sources */,
+				FA58C21231DE35F97ED6F0DB /* AddStandaloneOpenClawSheet.swift in Sources */,
+				7F4BB124BB046316A65DF2C1 /* AppSettingsView.swift in Sources */,
 				F899D10530639F1FA1B3DD73 /* ApprovalsView.swift in Sources */,
 				CFA622F17392323B37B617B9 /* BotArkApp.swift in Sources */,
 				7DEFDEAA5AECC8E3BD6651E3 /* BotArkStore.swift in Sources */,
 				C6E9D1C77DCF59509D0BF5DC /* BotListView.swift in Sources */,
+				FDE9988CE73B33CD4B251FFC /* HeaderToolbar.swift in Sources */,
+				D9B8F6C4F515D58AD5445333 /* StudioToolbar.swift in Sources */,
 				AC99A0A9940C8F36BC566BF0 /* ChatView.swift in Sources */,
 				EEACECD7D25DF2FEDFD26B71 /* DesktopBridgeClient.swift in Sources */,
 				4C7ACF35171F48BB1F1DF925 /* DirectHermesClient.swift in Sources */,
+				2AFAF64E8A45ECE7634ACB10 /* DirectOpenClawClient.swift in Sources */,
 				F1EB6DA6B413A0414D6E7B39 /* KeychainStore.swift in Sources */,
 				D04F5894C92A08315C0D6FD7 /* PlatformBadgeView.swift in Sources */,
 				F8C40DA2C27CE2B9F0E55FE5 /* QRScannerView.swift in Sources */,
@@ -480,6 +500,7 @@
 		C74B7CB2EF3F53B7C503E117 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = AppIconPortrait;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
@@ -505,6 +526,7 @@
 		CC6E39A57D848157DC57FC8C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = AppIconPortrait;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";

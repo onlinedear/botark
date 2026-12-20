@@ -192,3 +192,67 @@
 
 "Always Deny" = "总是拒绝";
 "Runs on your computer" = "在你的电脑上运行";
+"Via your computer" = "经你的电脑连接网关";
+
+/* OpenClaw direct */
+"Invalid OpenClaw gateway URL: %@" = "OpenClaw 网关地址无效：%@";
+"Waiting for approval on the gateway. Run: openclaw devices approve %@" = "正在等网关批准这台设备。请在网关上运行：openclaw devices approve %@";
+"Waiting for approval on the gateway. Run: openclaw devices list" = "正在等网关批准这台设备。请在网关上运行：openclaw devices list";
+"The OpenClaw gateway closed the connection." = "OpenClaw 网关断开了连接。";
+"The OpenClaw gateway did not respond in time." = "OpenClaw 网关没有及时响应。";
+"Stopped" = "已停止";
+"OpenClaw run failed" = "OpenClaw 运行失败";
+"OpenClaw Command Approval" = "OpenClaw 命令审批";
+"Direct to OpenClaw gateway %@" = "直连 OpenClaw 网关 %@";
+"Self-Hosted Agent Gateway" = "自托管 Agent 网关";
+"Sign-In Method" = "登录方式";
+"Setup Code" = "设置码";
+"Gateway Token" = "网关令牌";
+"Paste the setup code" = "粘贴设置码";
+"On the gateway host run openclaw qr --limited, then scan the QR with the scan button or paste the code here. The code expires in 10 minutes." = "在网关所在的机器上运行 openclaw qr --limited，然后用扫码按钮扫它的二维码，或把设置码粘贴到这里。设置码 10 分钟内有效。";
+"Use wss:// for a gateway on the internet. After the first sign-in the phone keeps only its own device token, not this one." = "公网上的网关请用 wss://。首次登录后，手机只保存网关签发给它的设备令牌，不保存这个令牌。";
+"Waiting for the gateway to approve this iPhone…" = "正在等网关批准这台 iPhone…";
+"Run this on the gateway host. The phone retries automatically." = "在网关所在的机器上运行下面这条命令，手机会自动重试。";
+"Copy" = "复制";
+"Connect to OpenClaw" = "连接 OpenClaw";
+"Direct OpenClaw Connection" = "直连 OpenClaw 网关";
+"OpenClaw Direct" = "OpenClaw 脱机直连";
+"Direct" = "直连";
+"Desktop + Direct" = "电脑 + 直连";
+"Setting Up…" = "配置中…";
+"Not Set Up" = "未配置";
+"Forget Device Token" = "删除设备令牌";
+"Set Up Again Through the Desktop" = "通过电脑重新配置";
+"Add OpenClaw Gateway" = "添加 OpenClaw 网关";
+"OpenClaw bots on your computer are set up here automatically when you pair, so they keep working while the computer is off. The phone gets its own device token; the gateway token stays on the computer." = "电脑上的 OpenClaw Bot 会在配对时自动配好，电脑关机后手机照样能用。手机拿到的是它自己的设备令牌，网关令牌只留在电脑上。";
+
+/* Settings */
+"Match System" = "跟随系统";
+"Light" = "浅色";
+"Dark" = "深色";
+"Portrait" = "人像";
+"Link “L”" = "Link「L」";
+"Appearance" = "外观";
+"Theme" = "主题";
+"App Icon" = "App 图标";
+"Changes the icon on your Home Screen. iOS shows a confirmation when it switches." = "更换主屏幕上的图标，切换时 iOS 会弹出一条提示。";
+"Language" = "语言";
+"Takes effect the next time you open Link. Swipe Link away in the app switcher, then open it again." = "下次打开 Link 时生效：在多任务界面上滑关掉 Link，再重新打开。";
+"Match System follows the iPhone language." = "「跟随系统」使用 iPhone 的语言设置。";
+"Notifications" = "通知";
+"Approval and Reply Alerts" = "审批与回复提醒";
+"Open iPhone Settings for Link" = "在 iPhone 设置中打开 Link";
+"About" = "关于";
+"Version" = "版本";
+"Paired Computer" = "已配对的电脑";
+"Website" = "官网";
+"Open Source" = "开源";
+"Based on BotArk · MIT" = "基于 BotArk · MIT 许可";
+"Settings" = "设置";
+"On" = "已开启";
+"Off" = "已关闭";
+"Not Set" = "未设置";
+"This device does not support changing the app icon." = "这台设备不支持更换 App 图标。";
+"Import Encrypted .link-sync Bundle" = "导入 .link-sync 加密包";
+"In the Xcode simulator, paste the link://pair?... link from the desktop app below, or open the link directly." = "若在 Xcode 模拟器中预览，请直接在下方粘贴电脑端生成的 link://pair?... 链接，或使用系统 URL Scheme 唤起。";
+"“%@” from your computer already uses this Hermes server and works offline too." = "电脑上的「%@」已经在用这台 Hermes 服务器，电脑离线时它也能直连，不用再单独添加。";

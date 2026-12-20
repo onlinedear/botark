@@ -116,15 +116,28 @@ export const PLATFORMS: readonly PlatformDescriptor[] = [
     availability: 'available',
     monogram: 'Cc',
     homeUrl: 'https://github.com/agentclientprotocol/claude-agent-acp'
+  },
+  {
+    id: 'openclaw',
+    name: 'OpenClaw',
+    description: 'OpenClaw 网关上的智能体 · 通过本机 openclaw acp 桥接，流式对话、思考过程与执行审批',
+    availability: 'available',
+    monogram: 'Oc',
+    homeUrl: 'https://docs.openclaw.ai/cli/acp'
   }
 ]
 
 /** Local CLIs driven through the generic ACP adapter (same ids as the main-process presets). */
-export const ACP_PLATFORM_IDS = ['kiro', 'claude-code'] as const satisfies readonly PlatformId[]
+export const ACP_PLATFORM_IDS = ['kiro', 'claude-code', 'openclaw'] as const satisfies readonly PlatformId[]
 export type AcpPlatformId = (typeof ACP_PLATFORM_IDS)[number]
 
 export function isAcpPlatform(id: PlatformId | null | undefined): id is AcpPlatformId {
   return id != null && (ACP_PLATFORM_IDS as readonly PlatformId[]).includes(id)
+}
+
+/** ACP platforms whose CLI is a bridge to a remote gateway (URL + token in the account). */
+export function isGatewayAcpPlatform(id: PlatformId | null | undefined): boolean {
+  return id === 'openclaw'
 }
 
 /** Settings tab of an ACP platform's accounts page. */

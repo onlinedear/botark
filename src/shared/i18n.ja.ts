@@ -785,7 +785,7 @@ export const JA: Record<string, string> = {
   "Export Markdown": "Markdown をエクスポート",
   "Export conversation": "会話をエクスポート",
   "Export encrypted sync package (can AirDrop to iPhone)": "暗号化された同期パッケージをエクスポート（iPhone に AirDrop 可能）",
-  "Export offline sync package (.botark-sync)": "オフライン同期パッケージ (.botark-sync) をエクスポートする",
+  "Export offline sync package (.link-sync)": "オフライン同期パッケージ (.link-sync) をエクスポートする",
   "Export recipe": "レシピのエクスポート",
   "Export sanitized JSON": "機密情報を除いた JSON をエクスポート",
   "Export sanitized workspace metadata": "機密情報を除いたワークスペース情報をエクスポート",

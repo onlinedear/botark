@@ -192,3 +192,67 @@
 
 "Always Deny" = "Always Deny";
 "Runs on your computer" = "Runs on your computer";
+"Via your computer" = "Via your computer";
+
+/* OpenClaw direct */
+"Invalid OpenClaw gateway URL: %@" = "Invalid OpenClaw gateway URL: %@";
+"Waiting for approval on the gateway. Run: openclaw devices approve %@" = "Waiting for approval on the gateway. Run: openclaw devices approve %@";
+"Waiting for approval on the gateway. Run: openclaw devices list" = "Waiting for approval on the gateway. Run: openclaw devices list";
+"The OpenClaw gateway closed the connection." = "The OpenClaw gateway closed the connection.";
+"The OpenClaw gateway did not respond in time." = "The OpenClaw gateway did not respond in time.";
+"Stopped" = "Stopped";
+"OpenClaw run failed" = "OpenClaw run failed";
+"OpenClaw Command Approval" = "OpenClaw Command Approval";
+"Direct to OpenClaw gateway %@" = "Direct to OpenClaw gateway %@";
+"Self-Hosted Agent Gateway" = "Self-Hosted Agent Gateway";
+"Sign-In Method" = "Sign-In Method";
+"Setup Code" = "Setup Code";
+"Gateway Token" = "Gateway Token";
+"Paste the setup code" = "Paste the setup code";
+"On the gateway host run openclaw qr --limited, then scan the QR with the scan button or paste the code here. The code expires in 10 minutes." = "On the gateway host run openclaw qr --limited, then scan the QR with the scan button or paste the code here. The code expires in 10 minutes.";
+"Use wss:// for a gateway on the internet. After the first sign-in the phone keeps only its own device token, not this one." = "Use wss:// for a gateway on the internet. After the first sign-in the phone keeps only its own device token, not this one.";
+"Waiting for the gateway to approve this iPhone…" = "Waiting for the gateway to approve this iPhone…";
+"Run this on the gateway host. The phone retries automatically." = "Run this on the gateway host. The phone retries automatically.";
+"Copy" = "Copy";
+"Connect to OpenClaw" = "Connect to OpenClaw";
+"Direct OpenClaw Connection" = "Direct OpenClaw Connection";
+"OpenClaw Direct" = "OpenClaw Direct";
+"Direct" = "Direct";
+"Desktop + Direct" = "Desktop + Direct";
+"Setting Up…" = "Setting Up…";
+"Not Set Up" = "Not Set Up";
+"Forget Device Token" = "Forget Device Token";
+"Set Up Again Through the Desktop" = "Set Up Again Through the Desktop";
+"Add OpenClaw Gateway" = "Add OpenClaw Gateway";
+"OpenClaw bots on your computer are set up here automatically when you pair, so they keep working while the computer is off. The phone gets its own device token; the gateway token stays on the computer." = "OpenClaw bots on your computer are set up here automatically when you pair, so they keep working while the computer is off. The phone gets its own device token; the gateway token stays on the computer.";
+
+/* Settings */
+"Match System" = "Match System";
+"Light" = "Light";
+"Dark" = "Dark";
+"Portrait" = "Portrait";
+"Link “L”" = "Link “L”";
+"Appearance" = "Appearance";
+"Theme" = "Theme";
+"App Icon" = "App Icon";
+"Changes the icon on your Home Screen. iOS shows a confirmation when it switches." = "Changes the icon on your Home Screen. iOS shows a confirmation when it switches.";
+"Language" = "Language";
+"Takes effect the next time you open Link. Swipe Link away in the app switcher, then open it again." = "Takes effect the next time you open Link. Swipe Link away in the app switcher, then open it again.";
+"Match System follows the iPhone language." = "Match System follows the iPhone language.";
+"Notifications" = "Notifications";
+"Approval and Reply Alerts" = "Approval and Reply Alerts";
+"Open iPhone Settings for Link" = "Open iPhone Settings for Link";
+"About" = "About";
+"Version" = "Version";
+"Paired Computer" = "Paired Computer";
+"Website" = "Website";
+"Open Source" = "Open Source";
+"Based on BotArk · MIT" = "Based on BotArk · MIT";
+"Settings" = "Settings";
+"On" = "On";
+"Off" = "Off";
+"Not Set" = "Not Set";
+"This device does not support changing the app icon." = "This device does not support changing the app icon.";
+"Import Encrypted .link-sync Bundle" = "Import Encrypted .link-sync Bundle";
+"In the Xcode simulator, paste the link://pair?... link from the desktop app below, or open the link directly." = "In the Xcode simulator, paste the link://pair?... link from the desktop app below, or open the link directly.";
+"“%@” from your computer already uses this Hermes server and works offline too." = "“%@” from your computer already uses this Hermes server and works offline too.";

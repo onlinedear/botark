@@ -155,6 +155,48 @@ describe('AcpAgent', () => {
     expect(JSON.parse(chat.text).mcpServers).toEqual([])
   })
 
+  it('joins rooms without the room server when the preset rejects per-session MCP', async () => {
+    const { agent } = makeAgent(undefined, { preset: { ...preset, sessionMcp: false } })
+    const room = { mcpServers: [{ type: 'http' as const, name: 'botark-room', url: 'http://127.0.0.1:1/mcp', headers: [] }] }
+    const first = await agent.prompt({ conversationId: 'room-turn-1', requestId: 'r1', text: 'state', room })
+    expect(JSON.parse(first.text).mcpServers).toEqual([])
+    // The member still keeps one session across room turns.
+    const second = await agent.prompt({ conversationId: 'room-turn-2', requestId: 'r2', text: 'state', room: { ...room, resume: first.sessionId } })
+    expect(second.sessionId).toBe(first.sessionId)
+    // Without the room server, a room-tool-shaped request is not auto-approved.
+    const turn = agent.prompt({ conversationId: 'room-turn-3', requestId: 'r3', text: 'use room tool', room: { ...room, resume: first.sessionId } })
+    for (let i = 0; i < 50 && !agent.listPermissions().length; i++) await new Promise((r) => setTimeout(r, 20))
+    const pending = agent.listPermissions()[0]!
+    expect(pending).toBeTruthy()
+    agent.decide(pending.id, undefined, 'deny')
+    expect((await turn).text).toBe('chose:no')
+  })
+
+  it('adds the preset new-session meta (a fresh value per session) to session/new only', async () => {
+    let n = 0
+    const { agent } = makeAgent(undefined, { preset: { ...preset, newSessionMeta: () => ({ sessionKey: `link:${++n}` }) } })
+    const a = await agent.prompt({ conversationId: 'c1', requestId: 'r1', text: 'state' })
+    const b = await agent.prompt({ conversationId: 'c2', requestId: 'r2', text: 'state' })
+    expect(JSON.parse(a.text).meta).toEqual({ sessionKey: 'link:1' })
+    expect(JSON.parse(b.text).meta).toEqual({ sessionKey: 'link:2' })
+  })
+
+  it('passes the given environment to the agent process', async () => {
+    const { agent } = makeAgent(undefined, {})
+    const custom = new AcpAgent({
+      accountId: 'acc-env',
+      preset,
+      binaryPath: process.execPath,
+      cwd: process.cwd(),
+      env: { ...process.env, FAKE_ACP_REQUIRE_LOGIN: '1' },
+      emit: () => undefined
+    })
+    agents.push(custom)
+    // FAKE_ACP_REQUIRE_LOGIN only reaches the fake agent through `env`.
+    await expect(custom.probe()).rejects.toMatchObject({ code: 'needs-login' })
+    await expect(agent.probe()).resolves.toBeTruthy()
+  })
+
   it('allows its own room tools without asking, only in room sessions', async () => {
     const { agent } = makeAgent()
     const room = { mcpServers: [{ type: 'http' as const, name: 'botark-room', url: 'http://127.0.0.1:1/mcp', headers: [] }] }

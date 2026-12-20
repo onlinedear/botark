@@ -33,6 +33,9 @@ struct RootTabView: View {
     @State private var activeRoomId: String? = nil
     @State private var showQRScanner = false
     @State private var showAddHermes = false
+    @State private var showAddOpenClaw = false
+    @State private var showSettings = false
+    @State private var scannedOpenClawSetup: OpenClawSetupCode? = nil
     @State private var showAddPicker = false
     @State private var pendingWebPlatform: PlatformId? = nil
     @Namespace private var dockNamespace
@@ -42,6 +45,9 @@ struct RootTabView: View {
         if platform.isDesktopRelayOnly { return }
         if platform == .hermes {
             showAddHermes = true
+        } else if platform == .openClaw {
+            scannedOpenClawSetup = nil
+            showAddOpenClaw = true
         } else {
             pendingWebPlatform = platform
         }
@@ -96,6 +102,7 @@ struct RootTabView: View {
                             store: store,
                             showQRScanner: $showQRScanner,
                             showAddPicker: $showAddPicker,
+                            showSettings: $showSettings,
                             onPickPlatform: handlePickPlatform,
                             onSelectBot: { botId in
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -120,7 +127,8 @@ struct RootTabView: View {
                         SyncSettingsView(
                             store: store,
                             showQRScanner: $showQRScanner,
-                            showAddHermes: $showAddHermes
+                            showAddHermes: $showAddHermes,
+                            showAddOpenClaw: $showAddOpenClaw
                         )
                     }
                 }
@@ -137,8 +145,23 @@ struct RootTabView: View {
         .sheet(isPresented: $showQRScanner) {
             QRScannerSheet(store: store)
         }
+        .sheet(isPresented: $showSettings) {
+            AppSettingsView(store: store)
+        }
         .sheet(isPresented: $showAddHermes) {
             AddStandaloneHermesSheet(store: store)
+        }
+        .onChange(of: showAddOpenClaw) { _, open in
+            if !open { scannedOpenClawSetup = nil }
+        }
+        .sheet(isPresented: $showAddOpenClaw) {
+            AddStandaloneOpenClawSheet(store: store, initialSetup: scannedOpenClawSetup)
+        }
+        .onChange(of: store.pendingOpenClawSetup) { _, setup in
+            // A scanned `openclaw qr` code: open the OpenClaw sheet once the scanner has closed.
+            guard let setup else { return }
+            scannedOpenClawSetup = setup
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showAddOpenClaw = true }
         }
         .sheet(isPresented: $showAddPicker) {
             AddBotPickerSheet(
@@ -163,9 +186,40 @@ struct RootTabView: View {
         #if DEBUG
         .task {
             switch ProcessInfo.processInfo.environment["BOTARK_TEST_TAB"] {
+            case "rooms": selectedTab = .rooms
             case "approvals": selectedTab = .approvals
             case "sync": selectedTab = .sync
             default: break
+            }
+            if let openRoom = ProcessInfo.processInfo.environment["BOTARK_TEST_OPEN_ROOM"], !openRoom.isEmpty {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                selectedTab = .rooms
+                activeRoomId = openRoom
+            }
+            if ProcessInfo.processInfo.environment["BOTARK_TEST_OPEN_SETTINGS"] != nil {
+                showSettings = true
+            }
+            // E2E hook: message the first phone-side OpenClaw bot, optionally auto-deciding its approvals.
+            if let text = ProcessInfo.processInfo.environment["BOTARK_TEST_OPENCLAW_SEND"], !text.isEmpty,
+               let bot = store.snapshot.bots.first(where: {
+                   ProcessInfo.processInfo.environment["BOTARK_TEST_DIRECT_PLATFORM"] == "hermes"
+                       ? ($0.platformId == .hermes && store.directCredential(for: $0) != nil && !store.connectionState.isBridgeConnected)
+                       : store.directOpenClawActive(for: $0) != nil
+                       && (ProcessInfo.processInfo.environment["BOTARK_TEST_OPENCLAW_DESKTOP_BOT"] == nil || !$0.id.hasPrefix("bot_ios_"))
+               }) {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                activeChatBotId = bot.id
+                await store.sendMessage(to: bot, text: text)
+                if let decision = ProcessInfo.processInfo.environment["BOTARK_TEST_AUTO_DECIDE"], !decision.isEmpty {
+                    for _ in 0..<240 {
+                        if let item = store.pendingApprovals.first(where: { $0.accountId == bot.activeAccountId }) {
+                            try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            await store.decideApproval(item: item, decision: decision)
+                            break
+                        }
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                    }
+                }
             }
             if let openBot = ProcessInfo.processInfo.environment["BOTARK_TEST_OPEN_BOT"], !openBot.isEmpty {
                 try? await Task.sleep(nanoseconds: 350_000_000)
@@ -211,6 +265,7 @@ struct RootTabView: View {
                             Text(tab.label)
                                 .font(ArkFont.semibold(12.5))
                                 .lineLimit(1)
+                                .fixedSize()
                                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
                         }
                     }

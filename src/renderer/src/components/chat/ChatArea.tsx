@@ -50,7 +50,8 @@ const PLATFORM_LOGIN_LABELS: Record<PlatformId, string> = {
   'ds-bot': '配置 DS Bot 连接',
   orca: '配置 Orca 连接',
   kiro: '配置 Kiro CLI 连接',
-  'claude-code': '配置 Claude Code 连接'
+  'claude-code': '配置 Claude Code 连接',
+  openclaw: '配置 OpenClaw 网关连接'
 }
 
 function ConversationIntro({
@@ -216,6 +217,7 @@ export function ChatArea() {
         return
       case 'kiro':
       case 'claude-code':
+      case 'openclaw':
         useBotStore.getState().setSettingsOpen(true, acpAccountsTab(bot.platformId))
         return
     }

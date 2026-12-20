@@ -39,11 +39,13 @@ public struct HermesSseParser: Sendable {
 public enum DirectHermesError: LocalizedError {
     case invalidUrl(String)
     case httpError(Int, String)
+    case titleInUse
 
     public var errorDescription: String? {
         switch self {
         case .invalidUrl(let u): return String.localizedStringWithFormat(String(localized: "Invalid Hermes server URL: %@"), u)
         case .httpError(let code, let msg): return "Hermes HTTP \(code): \(msg)"
+        case .titleInUse: return "Hermes: title already in use"
         }
     }
 }
@@ -59,6 +61,44 @@ public actor DirectHermesClient {
         cfg.timeoutIntervalForRequest = 30
         cfg.timeoutIntervalForResource = 300
         self.session = URLSession(configuration: cfg)
+    }
+
+    /// Lines of an SSE body, INCLUDING empty ones. `AsyncBytes.lines` drops empty
+    /// lines, but an empty line is what ends an SSE event, so with it no event
+    /// ever reached the parser and replies never showed up.
+    static func sseLines(_ bytes: URLSession.AsyncBytes) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                var buffer = [UInt8]()
+                do {
+                    for try await byte in bytes {
+                        if byte == 0x0A {
+                            continuation.yield(String(decoding: buffer, as: UTF8.self))
+                            buffer.removeAll(keepingCapacity: true)
+                        } else {
+                            buffer.append(byte)
+                        }
+                    }
+                    if !buffer.isEmpty { continuation.yield(String(decoding: buffer, as: UTF8.self)) }
+                    // A final event without its trailing blank line still counts.
+                    continuation.yield("")
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    static func errorCode(in data: Data) -> String? {
+        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return (obj?["error"] as? [String: Any])?["code"] as? String
+    }
+
+    static func errorMessage(in data: Data) -> String? {
+        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return (obj?["error"] as? [String: Any])?["message"] as? String
     }
 
     public static func normalizeBaseUrl(_ raw: String) -> String {
@@ -107,7 +147,17 @@ public actor DirectHermesClient {
         return (version, model)
     }
 
+    /// Hermes refuses a title another session already uses (HTTP 400 `invalid_title`),
+    /// e.g. a second "hello". The title is cosmetic, so retry without one.
     private func createSession(base: String, apiKey: String?, title: String, model: String?) async throws -> String {
+        do {
+            return try await createSessionOnce(base: base, apiKey: apiKey, title: title, model: model)
+        } catch DirectHermesError.titleInUse {
+            return try await createSessionOnce(base: base, apiKey: apiKey, title: nil, model: model)
+        }
+    }
+
+    private func createSessionOnce(base: String, apiKey: String?, title: String?, model: String?) async throws -> String {
         guard let url = URL(string: "\(base)/api/sessions") else {
             throw DirectHermesError.invalidUrl(base)
         }
@@ -117,7 +167,10 @@ public actor DirectHermesClient {
         if let key = apiKey, !key.isEmpty {
             req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
-        var body: [String: Any] = ["source": "api_server", "title": String(title.prefix(60))]
+        var body: [String: Any] = ["source": "api_server"]
+        if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["title"] = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        }
         if let model, !model.isEmpty, model != "hermes-agent" { body["model"] = model }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, resp) = try await session.data(for: req)
@@ -125,7 +178,8 @@ public actor DirectHermesClient {
             throw DirectHermesError.httpError(0, String(localized: "Could Not Create Session"))
         }
         guard (200...299).contains(http.statusCode) else {
-            throw DirectHermesError.httpError(http.statusCode, String(localized: "Session Creation Failed"))
+            if http.statusCode == 400, Self.errorCode(in: data) == "invalid_title" { throw DirectHermesError.titleInUse }
+            throw DirectHermesError.httpError(http.statusCode, Self.errorMessage(in: data) ?? String(localized: "Session Creation Failed"))
         }
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let sess = obj["session"] as? [String: Any], let id = sess["id"] as? String { return id }
@@ -220,7 +274,7 @@ public actor DirectHermesClient {
         var completed = ""
         var tools: [SyncedToolCall] = []
 
-        for try await line in bytes.lines {
+        for try await line in Self.sseLines(bytes) {
             guard let frame = parser.feedLine(line) else { continue }
             guard frame.data != "[DONE]",
                   let data = frame.data.data(using: .utf8),
@@ -323,7 +377,7 @@ public actor DirectHermesClient {
         let effectiveSid = http.value(forHTTPHeaderField: "X-Hermes-Session-Id") ?? sessionId
         var accumulated = ""
 
-        for try await line in bytes.lines {
+        for try await line in Self.sseLines(bytes) {
             guard let frame = parser.feedLine(line), frame.data != "[DONE]",
                   let data = frame.data.data(using: .utf8),
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }

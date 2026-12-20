@@ -6,6 +6,7 @@
  * when it is not signed in. Adding a CLI = adding one entry here (plus its id
  * in `AcpPresetId` and a platform entry in the renderer).
  */
+import { randomUUID } from 'node:crypto'
 import { accessSync, constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
@@ -34,6 +35,25 @@ export interface AcpPreset {
    * BotArk wants (Claude Code starts in `auto` otherwise).
    */
   defaultMode?: string
+  /** Extra environment for the CLI process (non-secret). */
+  env?: Record<string, string>
+  /**
+   * The CLI is a bridge to a remote gateway: its URL and secret come from the
+   * account and are handed over as environment variables (never argv, which
+   * other local processes can read; never a file on disk).
+   */
+  gateway?: { urlEnv: string; tokenEnv: string; passwordEnv: string }
+  /**
+   * `false` when the agent rejects `mcpServers` in `session/new`: room turns
+   * then go without BotArk's room tools and use the text protocol.
+   */
+  sessionMcp?: boolean
+  /**
+   * Extra `_meta` for `session/new` only (fresh per call). OpenClaw: a remote
+   * gateway cannot use this computer's working directory, and the bridge only
+   * skips `sessions.create { cwd }` when the session comes with its own key.
+   */
+  newSessionMeta?: () => Record<string, unknown>
 }
 
 /** Mode id of the per-session Kiro agent BotArk registers for "ask for everything". */
@@ -79,7 +99,67 @@ export const ACP_PRESETS: Record<AcpPresetId, AcpPreset> = {
     // No rule mechanism to force "ask for everything". Claude's `default` mode
     // asks before edits and commands; the adapter would otherwise start in `auto`.
     defaultMode: 'default'
+  },
+  openclaw: {
+    id: 'openclaw',
+    label: 'OpenClaw',
+    // `openclaw acp` speaks ACP on stdio and forwards to an OpenClaw Gateway
+    // over WebSocket; the agent, its model and tools run in the gateway.
+    // The local working directory means nothing to a remote gateway, so it is
+    // not prefixed to prompts.
+    binaryNames: ['openclaw'],
+    args: ['acp', '--no-prefix-cwd'],
+    loginHint: '网关拒绝了连接，请检查网关地址和令牌（或密码）。',
+    env: { OPENCLAW_HIDE_BANNER: '1', OPENCLAW_SUPPRESS_NOTES: '1' },
+    gateway: {
+      urlEnv: 'OPENCLAW_GATEWAY_URL',
+      tokenEnv: 'OPENCLAW_GATEWAY_TOKEN',
+      passwordEnv: 'OPENCLAW_GATEWAY_PASSWORD'
+    },
+    // "ACP bridge mode does not support per-session MCP servers."
+    sessionMcp: false,
+    // Otherwise the gateway resolves `cwd` (a path on this Mac) on its own host and fails.
+    newSessionMeta: () => ({ sessionKey: `link:${randomUUID()}` })
   }
+}
+
+/** Gateway URLs the bridge accepts: `ws://` or `wss://`, no credentials in the URL. */
+export function normalizeGatewayUrl(raw: string | undefined): string | undefined {
+  const value = raw?.trim()
+  if (!value) return undefined
+  let url: URL
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `ws://${value}`)
+  } catch {
+    throw new TypeError(`网关地址格式无效：${value}`)
+  }
+  if (url.protocol === 'http:') url.protocol = 'ws:'
+  if (url.protocol === 'https:') url.protocol = 'wss:'
+  if (url.protocol !== 'ws:' && url.protocol !== 'wss:') throw new TypeError('网关地址必须是 ws:// 或 wss://')
+  if (url.username || url.password) throw new TypeError('不要把账号密码写进网关地址，请填在令牌/密码一栏')
+  return url.toString().replace(/\/$/, '')
+}
+
+/** A remote gateway over plain `ws://` would carry the secret in clear text. */
+export function isLoopbackGateway(url: string): boolean {
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
+  return host === 'localhost' || host === '::1' || /^127\./.test(host)
+}
+
+/** Environment for the CLI process: preset env plus the gateway URL and secret. */
+export function agentEnv(
+  preset: AcpPreset,
+  gateway?: { url?: string; authKind?: 'token' | 'password'; secret?: string }
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, PATH: agentPath(), ...preset.env }
+  if (!preset.gateway) return env
+  // Never let an inherited OPENCLAW_GATEWAY_* from Link's own environment pick the gateway.
+  delete env[preset.gateway.urlEnv]
+  delete env[preset.gateway.tokenEnv]
+  delete env[preset.gateway.passwordEnv]
+  if (gateway?.url) env[preset.gateway.urlEnv] = gateway.url
+  if (gateway?.secret) env[gateway.authKind === 'password' ? preset.gateway.passwordEnv : preset.gateway.tokenEnv] = gateway.secret
+  return env
 }
 
 /** Merge `_meta` objects one level deep, so two presets' `kiro: {…}` parts combine. */

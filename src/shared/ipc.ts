@@ -1526,7 +1526,27 @@ export const ACP_CHANNELS = {
  * over stdio). One preset per CLI; the transport and session handling are
  * shared. Add a preset id here and in `src/main/acp/acpPresets.ts`.
  */
-export type AcpPresetId = 'kiro' | 'claude-code'
+export type AcpPresetId = 'kiro' | 'claude-code' | 'openclaw'
+
+/**
+ * Remote gateway an ACP bridge forwards to (OpenClaw: `openclaw acp` talks to
+ * an OpenClaw Gateway over WebSocket). The secret goes main-process only.
+ */
+export interface AcpGatewayConfig {
+  /** `ws://` or `wss://`; empty = the CLI's own configured gateway. */
+  url?: string
+  authKind?: 'token' | 'password'
+  /** Only on configure; never returned. Empty with `keepSecret` = keep the stored one. */
+  secret?: string
+  keepSecret?: boolean
+}
+
+/** Gateway settings as reported back to the renderer (no secret). */
+export interface AcpGatewayStatus {
+  url?: string
+  authKind?: 'token' | 'password'
+  hasSecret: boolean
+}
 
 /**
  * `ask`: every tool call asks in BotArk first (needs preset support, e.g.
@@ -1561,10 +1581,14 @@ export interface AcpConfigureRequest {
   model?: string
   /** Mode config value for new sessions (ignored in `ask`); empty = default. */
   mode?: string
+  /** Presets with `gateway` support (OpenClaw). */
+  gateway?: AcpGatewayConfig
 }
 
 export interface AcpDetection {
   presetId: AcpPresetId
+  /** The preset connects through a remote gateway (show URL + secret fields). */
+  usesGateway?: boolean
   /** The CLI was found and answered `initialize` + `session/new`. */
   reachable: boolean
   binaryPath?: string
@@ -1595,6 +1619,7 @@ export interface AcpAuthStatus {
   access?: AcpAccessMode
   model?: string
   mode?: string
+  gateway?: AcpGatewayStatus
   error?: string
 }
 
@@ -1721,7 +1746,7 @@ export interface SecurityStoreAudit {
 
 export interface SecurityAccountAudit {
   accountId: string
-  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code'
+  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code' | 'openclaw'
   partition: string
   transportProtocol: string
   credentialIsolation: string
@@ -1748,7 +1773,7 @@ export interface SecurityVaultStatus {
 
 export interface VaultStatusRequest {
   accountId?: string
-  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code'
+  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code' | 'openclaw'
 }
 
 export const CUE_CHANNELS = {

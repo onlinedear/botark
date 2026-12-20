@@ -160,6 +160,14 @@ export const PLATFORM_INSPECTORS: Record<PlatformId, PlatformInspectorSpec> = {
     supportsWebSession: false,
     supportsQuickNewConversation: false,
     tabs: [{ id: 'overview', label: 'Overview' }]
+  },
+  openclaw: {
+    platformId: 'openclaw',
+    displayName: 'OpenClaw',
+    protocolLabel: 'Agent Client Protocol · openclaw acp → Gateway',
+    supportsWebSession: false,
+    supportsQuickNewConversation: false,
+    tabs: [{ id: 'overview', label: 'Overview' }]
   }
 }
 

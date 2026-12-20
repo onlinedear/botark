@@ -5,6 +5,7 @@ struct SyncSettingsView: View {
     @Bindable var store: BotArkStore
     @Binding var showQRScanner: Bool
     @Binding var showAddHermes: Bool
+    @Binding var showAddOpenClaw: Bool
 
     @State private var showBundleImporter = false
     @State private var pendingBundleData: Data?
@@ -39,6 +40,7 @@ struct SyncSettingsView: View {
                     obsidianBridgeHeroCard
                     offlineBundleCard
                     directHermesCard
+                    directOpenClawCard
                     footerActions
                 }
                 .padding(.horizontal, 18)
@@ -214,7 +216,7 @@ struct SyncSettingsView: View {
                             .foregroundStyle(.primary)
                             .frame(width: 30, height: 30)
                             .background(ArkTheme.subtleFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        Text(String(localized: "Import Encrypted .botark-sync Bundle"))
+                        Text(String(localized: "Import Encrypted .link-sync Bundle"))
                             .font(ArkFont.medium(13.5))
                             .foregroundStyle(.primary)
                         Spacer()
@@ -252,6 +254,144 @@ struct SyncSettingsView: View {
             .background(ArkTheme.surface, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(ArkTheme.hairline, lineWidth: 0.8))
             .shadow(color: ArkTheme.cardShadow, radius: 10, y: 4)
+        }
+    }
+
+    /// Desktop OpenClaw accounts (set up automatically when paired) plus phone-added gateways.
+    private struct OpenClawRow: Identifiable {
+        let id: String
+        let name: String
+        let host: String
+        let state: State
+        enum State { case ready, viaDesktop, pending, failed(String) }
+    }
+
+    private var openClawRows: [OpenClawRow] {
+        var rows: [OpenClawRow] = []
+        var seen = Set<String>()
+        for cred in store.directOpenClawCredentials {
+            seen.insert(cred.accountId)
+            let host = URL(string: cred.gatewayUrl)?.host ?? cred.gatewayUrl
+            rows.append(OpenClawRow(id: cred.accountId, name: cred.botName, host: host,
+                                    state: cred.deviceToken == nil ? .pending : (cred.isViaDesktop ? .viaDesktop : .ready)))
+        }
+        for bot in store.snapshot.bots where bot.platformId == .openClaw && !bot.id.hasPrefix("bot_ios_") && !seen.contains(bot.activeAccountId) {
+            seen.insert(bot.activeAccountId)
+            let host = store.snapshot.accounts[bot.activeAccountId]?.handle ?? ""
+            if let err = store.openClawProvisionErrors[bot.activeAccountId] {
+                rows.append(OpenClawRow(id: bot.activeAccountId, name: bot.name, host: host, state: .failed(err)))
+            } else {
+                rows.append(OpenClawRow(id: bot.activeAccountId, name: bot.name, host: host, state: .pending))
+            }
+        }
+        return rows
+    }
+
+    private func openClawBadge(_ state: OpenClawRow.State) -> (String, Color) {
+        switch state {
+        case .ready: return (String(localized: "Direct"), ArkTheme.emerald)
+        case .viaDesktop: return (String(localized: "Desktop + Direct"), ArkTheme.emerald)
+        case .pending: return (store.openClawProvisioning ? String(localized: "Setting Up…") : String(localized: "Not Set Up"), .secondary)
+        case .failed: return (String(localized: "Failed"), ArkTheme.rose)
+        }
+    }
+
+    private var directOpenClawCard: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            sectionLabel(String(localized: "OpenClaw Direct"))
+
+            VStack(spacing: 0) {
+                ForEach(openClawRows) { row in
+                    let badge = openClawBadge(row.state)
+                    HStack(alignment: .top, spacing: 10) {
+                        PlatformIconView(platform: .openClaw, size: 24)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.name)
+                                .font(ArkFont.semibold(13.5))
+                            Text(row.host)
+                                .font(ArkFont.mono(10.5))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            if case .failed(let message) = row.state {
+                                Text(message)
+                                    .font(ArkFont.regular(11))
+                                    .foregroundStyle(ArkTheme.rose)
+                                    .lineLimit(3)
+                            }
+                        }
+                        Spacer()
+                        Text(badge.0)
+                            .font(ArkFont.mono(10))
+                            .foregroundStyle(badge.1)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(badge.1.opacity(0.11), in: Capsule())
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 11)
+                    .contextMenu {
+                        if store.directOpenClawCredentials.contains(where: { $0.accountId == row.id }) {
+                            Button(role: .destructive) {
+                                store.removeOpenClawCredential(accountId: row.id)
+                            } label: {
+                                Label(String(localized: "Forget Device Token"), systemImage: "key.slash")
+                            }
+                        }
+                    }
+
+                    Divider().padding(.leading, 47)
+                }
+
+                if store.connectionState.isBridgeConnected,
+                   openClawRows.contains(where: { if case .ready = $0.state { return false }; if case .viaDesktop = $0.state { return false }; return true }) {
+                    Button {
+                        Task { await store.provisionDesktopOpenClaw() }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 12, weight: .bold))
+                                .frame(width: 24, height: 24)
+                            Text(String(localized: "Set Up Again Through the Desktop"))
+                                .font(ArkFont.medium(13.5))
+                            Spacer()
+                            if store.openClawProvisioning { ProgressView() }
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 11)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.openClawProvisioning)
+                    Divider().padding(.leading, 47)
+                }
+
+                Button {
+                    showAddOpenClaw = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(ArkTheme.onInk)
+                            .frame(width: 24, height: 24)
+                            .background(ArkTheme.ink, in: Circle())
+                        Text(String(localized: "Add OpenClaw Gateway"))
+                            .font(ArkFont.medium(13.5))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 11)
+                }
+                .buttonStyle(.plain)
+            }
+            .background(ArkTheme.surface, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(ArkTheme.hairline, lineWidth: 0.8))
+            .shadow(color: ArkTheme.cardShadow, radius: 10, y: 4)
+
+            Text(String(localized: "OpenClaw bots on your computer are set up here automatically when you pair, so they keep working while the computer is off. The phone gets its own device token; the gateway token stays on the computer."))
+                .font(ArkFont.regular(11.5))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
         }
     }
 

@@ -27,6 +27,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.onlinedear.link.ios
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIconPortrait
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Link
@@ -51,6 +52,7 @@ targets:
           - CFBundleTypeRole: Editor
             CFBundleURLName: com.onlinedear.link.pair
             CFBundleURLSchemes:
+              - link
               - botark
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

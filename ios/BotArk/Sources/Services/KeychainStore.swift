@@ -7,6 +7,7 @@ public enum KeychainStore {
     private static let service = "com.onlinedear.link.ios"
     private static let pairedDesktopKey = "paired_desktop_info_v1"
     private static let directHermesKey = "direct_hermes_credentials_v1"
+    private static let directOpenClawKey = "direct_openclaw_credentials_v1"
 
     private static func simulatorFallbackUrl(forKey account: String) -> URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -88,6 +89,14 @@ public enum KeychainStore {
 
     public static func loadDirectHermesCredentials() -> [DirectHermesCredential] {
         load([DirectHermesCredential].self, forKey: directHermesKey) ?? []
+    }
+
+    public static func saveDirectOpenClawCredentials(_ creds: [DirectOpenClawCredential]) {
+        save(creds, forKey: directOpenClawKey)
+    }
+
+    public static func loadDirectOpenClawCredentials() -> [DirectOpenClawCredential] {
+        load([DirectOpenClawCredential].self, forKey: directOpenClawKey) ?? []
     }
 
     public static func clearDirectHermesCredentials() {

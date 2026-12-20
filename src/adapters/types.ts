@@ -25,6 +25,7 @@ export type PlatformId =
   | 'orca'
   | 'kiro'
   | 'claude-code'
+  | 'openclaw'
 
 /** Connection state of a single platform account. */
 export type ConnectionStatus = 'online' | 'busy' | 'attention' | 'offline' | 'error'

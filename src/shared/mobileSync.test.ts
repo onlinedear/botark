@@ -337,9 +337,13 @@ describe('ACP platform gating (Kiro CLI, Claude Code)', () => {
   })
 
   it('hides each platform group only when its capability is missing', () => {
-    expect([...hiddenMobilePlatforms({ supportsOrcaPlatform: true, supportsAcpPlatform: true })]).toEqual([])
-    expect([...hiddenMobilePlatforms({ supportsOrcaPlatform: true, supportsAcpPlatform: false })]).toEqual(['kiro', 'claude-code'])
-    expect([...hiddenMobilePlatforms({ supportsOrcaPlatform: false, supportsAcpPlatform: true })]).toEqual(['orca'])
+    const all = { supportsOrcaPlatform: true, supportsAcpPlatform: true, supportsOpenClawPlatform: true }
+    expect([...hiddenMobilePlatforms(all)]).toEqual([])
+    expect([...hiddenMobilePlatforms({ ...all, supportsAcpPlatform: false })]).toEqual(['kiro', 'claude-code'])
+    expect([...hiddenMobilePlatforms({ ...all, supportsOrcaPlatform: false })]).toEqual(['orca'])
+    // Phones from before `openclaw-platform-v1` (including those with acp-platform-v1) never see OpenClaw.
+    expect([...hiddenMobilePlatforms({ supportsOrcaPlatform: true, supportsAcpPlatform: true })]).toEqual(['openclaw'])
+    expect([...hiddenMobilePlatforms({ ...all, supportsOpenClawPlatform: false })]).toEqual(['openclaw'])
   })
 
   it('strips ACP entries for an orca-only client but keeps orca', () => {

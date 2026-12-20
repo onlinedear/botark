@@ -101,59 +101,6 @@ struct ChatView: View {
         let canAttach = store.connectionState.isBridgeConnected
 
         return VStack(spacing: 0) {
-            // Custom minimal studio header
-            HStack(spacing: 10) {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 34, height: 34)
-                        .background(ArkTheme.surface, in: Circle())
-                        .overlay(Circle().strokeBorder(ArkTheme.hairline, lineWidth: 0.8))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Back"))
-
-                PlatformIconView(platform: bot.platformId, size: 22)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(bot.name)
-                        .font(ArkFont.semibold(14.5))
-                        .lineLimit(1)
-                    HStack(spacing: 4) {
-                        LivingPulseDot(
-                            color: store.status(for: bot).dotColor,
-                            size: 5.5,
-                            animated: store.status(for: bot).isLive
-                        )
-                        Text(shortTransportLabel(for: bot))
-                            .font(ArkFont.medium(10.5))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Spacer()
-
-                if bot.platformId.supportsQuickNewSession {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        store.startNewSession(for: bot)
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(canSend ? .primary : .tertiary)
-                            .frame(width: 34, height: 34)
-                            .background(ArkTheme.surface, in: Circle())
-                            .overlay(Circle().strokeBorder(ArkTheme.hairline, lineWidth: 0.8))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canSend)
-                    .accessibilityLabel(String(localized: "New Chat"))
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(ArkTheme.canvas)
 
             // Floating editorial approval card(s)
             if !botApprovals.isEmpty {
@@ -359,6 +306,38 @@ struct ChatView: View {
             .padding(.bottom, 10)
         }
         .background(ArkTheme.canvas.ignoresSafeArea())
+        .studioToolbar(
+            onBack: onBack,
+            actions: bot.platformId.supportsQuickNewSession ? [
+                StudioBarAction(id: "new", title: String(localized: "New Chat"), systemImage: "square.and.pencil", disabled: !canSend) {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    store.startNewSession(for: bot)
+                }
+            ] : []
+        ) {
+            chatTitle(for: bot)
+        }
+    }
+
+    private func chatTitle(for bot: SyncedBot) -> some View {
+        HStack(spacing: 8) {
+            PlatformIconView(platform: bot.platformId, size: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(bot.name)
+                    .font(ArkFont.semibold(14.5))
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    LivingPulseDot(
+                        color: store.status(for: bot).dotColor,
+                        size: 5.5,
+                        animated: store.status(for: bot).isLive
+                    )
+                    Text(shortTransportLabel(for: bot))
+                        .font(ArkFont.medium(10.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     private func loadPickedItems(_ items: [PhotosPickerItem]) async {
@@ -449,6 +428,9 @@ struct ChatView: View {
     }
 
     private func shortTransportLabel(for bot: SyncedBot) -> String {
+        if store.directOpenClawActive(for: bot) != nil {
+            return String(localized: "Direct OpenClaw Connection")
+        }
         if case .connected(let host, _) = store.connectionState {
             return String.localizedStringWithFormat(String(localized: "%@ · Desktop Bridge"), host)
         }
@@ -625,6 +607,8 @@ private struct MessageBubbleRow: View {
                         .foregroundStyle(.tertiary)
                 }
             }
+            // Readable line length on the iPhone Duo inner display (no effect on a regular iPhone).
+            .frame(maxWidth: 560, alignment: message.isUser ? .trailing : .leading)
 
             if !message.isUser { Spacer(minLength: 36) }
         }

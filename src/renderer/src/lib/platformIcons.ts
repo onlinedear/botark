@@ -13,6 +13,7 @@ import orcaIcon from "@/assets/platforms/orca.svg"
 // mark from here: `@lobehub/icons-static-svg/icons/<name>-color.svg` (or `<name>.svg`).
 import kiroIcon from "@lobehub/icons-static-svg/icons/kiro-color.svg"
 import claudeCodeIcon from "@lobehub/icons-static-svg/icons/claudecode-color.svg"
+import openClawIcon from "@lobehub/icons-static-svg/icons/openclaw-color.svg"
 
 /**
  * Official brand marks, keyed by platform. Muse uses the white app icon from
@@ -35,14 +36,15 @@ const ICONS: Partial<Record<PlatformId, string>> = {
   "ds-bot": dsBotIcon,
   orca: orcaIcon,
   kiro: kiroIcon,
-  "claude-code": claudeCodeIcon
+  "claude-code": claudeCodeIcon,
+  openclaw: openClawIcon
 }
 
 /**
  * Marks drawn on a transparent background (most LobeHub icons), as opposed to
  * app icons that fill their own tile. Large tiles inset them on a neutral surface.
  */
-const BARE_MARKS: ReadonlySet<PlatformId> = new Set<PlatformId>(["claude-code"])
+const BARE_MARKS: ReadonlySet<PlatformId> = new Set<PlatformId>(["claude-code", "openclaw"])
 
 export function platformIcon(id: PlatformId | undefined): string | undefined {
   return id ? ICONS[id] : undefined

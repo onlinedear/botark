@@ -45,6 +45,8 @@ export interface AcpAgentOptions {
   preset: AcpPreset
   binaryPath: string
   cwd: string
+  /** Process environment (from `agentEnv`); default: inherited env with the extended PATH. */
+  env?: NodeJS.ProcessEnv
   /** Defaults to `ask` when the preset supports it, else `agent-rules`. */
   access?: AcpAccessMode
   /** Model config value for new sessions; empty = the agent's default. */
@@ -195,7 +197,7 @@ export class AcpAgent {
     const { preset, binaryPath, cwd } = this.options
     const child = spawn(binaryPath, preset.args, {
       cwd,
-      env: { ...process.env, PATH: agentPath() },
+      env: this.options.env ?? { ...process.env, PATH: agentPath(), ...preset.env },
       stdio: ['pipe', 'pipe', 'pipe']
     })
     this.child = child
@@ -328,7 +330,9 @@ export class AcpAgent {
     const known = room ? room.resume : this.sessions.get(conversationId)
     const cwd = this.options.cwd
     const _meta = this.sessionMeta()
-    const mcpServers = room?.mcpServers ?? []
+    // Agents that reject per-session MCP (OpenClaw's bridge) join rooms without the room tools.
+    const roomTools = Boolean(room?.mcpServers.length) && this.options.preset.sessionMcp !== false
+    const mcpServers = roomTools ? room!.mcpServers : []
     if (known && this.connectionOwns(known)) return known
     if (known && info.loadSession) {
       this.loading.add(known)
@@ -343,13 +347,14 @@ export class AcpAgent {
       if (loaded) {
         await this.applySessionSettings(known, loaded)
         this.liveSessions.add(known)
-        if (room) this.roomSessions.add(known)
+        if (roomTools) this.roomSessions.add(known)
         return known
       }
     }
     let created: acp.NewSessionResponse
+    const newMeta = mergeMeta(_meta, this.options.preset.newSessionMeta?.())
     try {
-      created = await this.conn().agent.request('session/new', { cwd, mcpServers, ...(_meta ? { _meta } : {}) })
+      created = await this.conn().agent.request('session/new', { cwd, mcpServers, ...(newMeta ? { _meta: newMeta } : {}) })
     } catch (error) {
       if (isAuthError(error)) throw new AcpAgentError('needs-login', this.options.preset.loginHint)
       throw new AcpAgentError('protocol', error instanceof Error ? error.message : String(error))
@@ -357,7 +362,7 @@ export class AcpAgent {
     await this.applySessionSettings(created.sessionId, created)
     this.liveSessions.add(created.sessionId)
     if (room) {
-      this.roomSessions.add(created.sessionId)
+      if (roomTools) this.roomSessions.add(created.sessionId)
     } else {
       this.sessions.set(conversationId, created.sessionId)
       this.options.onSession?.(conversationId, created.sessionId)
@@ -379,7 +384,12 @@ export class AcpAgent {
     const info = await this.start()
     let created: acp.NewSessionResponse
     try {
-      created = await this.conn().agent.request('session/new', { cwd: this.options.cwd, mcpServers: [] })
+      const newMeta = this.options.preset.newSessionMeta?.()
+      created = await this.conn().agent.request('session/new', {
+        cwd: this.options.cwd,
+        mcpServers: [],
+        ...(newMeta ? { _meta: newMeta } : {})
+      })
     } catch (error) {
       if (isAuthError(error)) throw new AcpAgentError('needs-login', this.options.preset.loginHint)
       throw new AcpAgentError('protocol', error instanceof Error ? error.message : String(error))

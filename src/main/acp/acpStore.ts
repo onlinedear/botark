@@ -2,12 +2,14 @@
  * Account store for local ACP agents.
  *
  * Persists `acp-accounts.json` in `userData` with `0600` atomic writes.
- * There are no secrets: an account is which preset/binary to run, the
- * working directory, and the ACP session id per BotArk conversation so a
- * restarted agent can `session/load` the same conversation.
+ * An account is which preset/binary to run, the working directory, and the
+ * ACP session id per BotArk conversation so a restarted agent can
+ * `session/load` the same conversation. Local CLIs keep their own login, so
+ * there is no secret; gateway presets (OpenClaw) store the gateway token or
+ * password encrypted with the system keychain (`safeStorage`), never in clear.
  */
 import { join } from 'node:path'
-import { app } from 'electron'
+import { app, safeStorage } from 'electron'
 import type { AcpAccessMode, AcpPresetId } from '@shared/ipc'
 import { readJsonFile, writeJsonAtomic } from '../jsonFile'
 
@@ -25,7 +27,31 @@ export interface StoredAcpAccount {
   mode?: string
   /** BotArk conversation id -> ACP session id. */
   sessions?: Record<string, string>
+  /** Gateway presets only. */
+  gatewayUrl?: string
+  gatewayAuthKind?: 'token' | 'password'
+  /** `safeStorage` ciphertext, base64. */
+  gatewaySecretEnc?: string
   updatedAtMs: number
+}
+
+function encryptionAvailable(): boolean {
+  try {
+    return typeof safeStorage?.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()
+  } catch {
+    return false
+  }
+}
+
+export function encryptGatewaySecret(secret: string): string {
+  if (!encryptionAvailable()) throw new Error('系统钥匙串加密（safeStorage）当前不可用，已拒绝明文保存网关令牌')
+  return safeStorage.encryptString(secret).toString('base64')
+}
+
+export function decryptGatewaySecret(enc: string | undefined): string | undefined {
+  if (!enc) return undefined
+  if (!encryptionAvailable()) throw new Error('系统钥匙串加密（safeStorage）不可用，无法解密网关令牌')
+  return safeStorage.decryptString(Buffer.from(enc, 'base64'))
 }
 
 type StoredAcpAccountMap = Record<string, Omit<StoredAcpAccount, 'accountId'>>

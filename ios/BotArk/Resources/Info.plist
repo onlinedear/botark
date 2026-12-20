@@ -27,6 +27,7 @@
 			<string>com.onlinedear.link.pair</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>link</string>
 				<string>botark</string>
 			</array>
 		</dict>

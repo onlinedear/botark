@@ -10,7 +10,7 @@ import { createAntigravityAdapter } from "./antigravity/AntigravityAdapter"
 import { createCueAdapter } from "./cue/CueAdapter"
 import { createDsBotAdapter } from "./dsbot/DsBotAdapter"
 import { createOrcaAdapter } from "./orca/OrcaAdapter"
-import { createClaudeCodeAdapter, createKiroAdapter } from "./acp/AcpAdapter"
+import { createClaudeCodeAdapter, createKiroAdapter, createOpenClawAdapter } from "./acp/AcpAdapter"
 import { adapterRegistry, type AdapterRegistry } from "./registry"
 
 export { adapterRegistry, AdapterRegistry } from "./registry"
@@ -51,4 +51,5 @@ export function registerBuiltInAdapters(registry: AdapterRegistry = adapterRegis
   if (!registry.has("orca")) registry.register(createOrcaAdapter())
   if (!registry.has("kiro")) registry.register(createKiroAdapter())
   if (!registry.has("claude-code")) registry.register(createClaudeCodeAdapter())
+  if (!registry.has("openclaw")) registry.register(createOpenClawAdapter())
 }

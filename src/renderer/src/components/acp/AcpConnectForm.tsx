@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2, RefreshCw } from 'lucide-react'
-import { getPlatform } from '@adapters/platforms'
+import { getPlatform, isGatewayAcpPlatform } from '@adapters/platforms'
 import type { PlatformId } from '@adapters/types'
-import type { AcpDetection, AcpPresetId } from '@shared/ipc'
+import type { AcpDetection, AcpGatewayConfig, AcpPresetId } from '@shared/ipc'
 import { Button } from '@/components/ui/Button'
 import { PlatformGlyph } from '@/components/ui/PlatformGlyph'
+import { AcpGatewayFields, type AcpGatewayValue } from './AcpGatewayFields'
 import { AcpSessionSettings, type AcpSessionSettingsValue } from './AcpSessionSettings'
 import { getBridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -25,6 +26,10 @@ interface AcpConnectFormProps {
 export function AcpConnectForm({ accountId, presetId, onConnected }: AcpConnectFormProps) {
   useDesktopLocale()
   const platform = getPlatform(presetId)
+  const usesGateway = isGatewayAcpPlatform(presetId)
+  const [gateway, setGateway] = useState<AcpGatewayValue>({ url: '', authKind: 'token', secret: '' })
+  const gatewayRequest = (): AcpGatewayConfig | undefined =>
+    usesGateway ? { url: gateway.url.trim() || undefined, authKind: gateway.authKind, secret: gateway.secret.trim() || undefined } : undefined
   const [cwd, setCwd] = useState('')
   const [binaryPath, setBinaryPath] = useState('')
   const [detection, setDetection] = useState<AcpDetection>()
@@ -45,7 +50,8 @@ export function AcpConnectForm({ accountId, presetId, onConnected }: AcpConnectF
       const info = await acp.detect({
         presetId,
         cwd: cwd.trim() || undefined,
-        binaryPath: binaryPath.trim() || undefined
+        binaryPath: binaryPath.trim() || undefined,
+        gateway: gatewayRequest()
       })
       setDetection(info)
       if (!cwd.trim() && info.cwd) setCwd(info.cwd)
@@ -55,9 +61,12 @@ export function AcpConnectForm({ accountId, presetId, onConnected }: AcpConnectF
     } finally {
       setDetecting(false)
     }
-  }, [presetId, cwd, binaryPath])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presetId, cwd, binaryPath, gateway])
 
   useEffect(() => {
+    // A gateway agent needs its address first; checking with empty fields only produces a connection error.
+    if (usesGateway) return
     void detect()
     // Detect once on open with defaults; re-detect is explicit after edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -81,7 +90,8 @@ export function AcpConnectForm({ accountId, presetId, onConnected }: AcpConnectF
         displayName: platform.name,
         access: detection?.supportsAsk ? settings.access : 'agent-rules',
         model: settings.model || undefined,
-        mode: settings.mode || undefined
+        mode: settings.mode || undefined,
+        gateway: gatewayRequest()
       })
       if (!status.signedIn) {
         setError(status.error || desktopCopy('无法连接该 Agent。', 'Could not connect the agent.'))
@@ -104,7 +114,9 @@ export function AcpConnectForm({ accountId, presetId, onConnected }: AcpConnectF
       <div className="flex items-center gap-2">
         <PlatformGlyph platform={platform} size="sm" className="size-4" />
         <span className="text-[13.5px] font-semibold text-ink">
-          {desktopCopy('通过本机 CLI 连接 {0}', 'Connect {0} on this computer', [platform.name])}
+          {usesGateway
+            ? desktopCopy('连接 {0} 网关', 'Connect an {0} gateway', [platform.name])
+            : desktopCopy('通过本机 CLI 连接 {0}', 'Connect {0} on this computer', [platform.name])}
         </span>
         {ready && (
           <span className="inline-flex items-center gap-1 text-[11.5px] text-ink-secondary">
@@ -116,11 +128,17 @@ export function AcpConnectForm({ accountId, presetId, onConnected }: AcpConnectF
         )}
       </div>
       <p className="text-[12px] leading-relaxed text-ink-secondary">
-        {desktopCopy(
-          'Link 通过 ACP 协议启动本机的 CLI，沿用它自己的登录，不保存任何凭据。需要确认的操作会在对话里弹出卡片。',
-          'Link starts the CLI on this computer over ACP and reuses its own login; no credentials are stored. Actions that need confirming show up as cards in the chat.'
-        )}
+        {usesGateway
+          ? desktopCopy(
+              'Link 在本机启动 openclaw acp，由它把消息转给你的 OpenClaw 网关；智能体、模型和工具都在网关上运行。令牌用系统钥匙串加密保存，执行审批会在对话里弹出卡片。',
+              'Link runs openclaw acp on this computer, which forwards to your OpenClaw gateway; the agent, model and tools run there. The token is encrypted with the system keychain. Exec approvals show up as cards in the chat.'
+            )
+          : desktopCopy(
+              'Link 通过 ACP 协议启动本机的 CLI，沿用它自己的登录，不保存任何凭据。需要确认的操作会在对话里弹出卡片。',
+              'Link starts the CLI on this computer over ACP and reuses its own login; no credentials are stored. Actions that need confirming show up as cards in the chat.'
+            )}
       </p>
+      {usesGateway && <AcpGatewayFields value={gateway} onChange={setGateway} disabled={busy || detecting} />}
       {detection?.needsLogin && (
         <p className="rounded-lg bg-status-attention/10 px-2.5 py-2 text-[12px] text-status-attention-ink">
           {desktopCopy('CLI 还没登录。先在终端登录，再点「重新检查」。', 'The CLI is not signed in. Sign in from a terminal, then re-check.')}
@@ -172,7 +190,11 @@ export function AcpConnectForm({ accountId, presetId, onConnected }: AcpConnectF
       <div className="flex items-center justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" disabled={detecting} onClick={() => void detect()}>
           <RefreshCw className={cn('size-3.5', detecting && 'animate-spin')} aria-hidden />
-          {detecting ? desktopCopy('正在检查…', 'Checking…') : desktopCopy('重新检查', 'Re-check')}
+          {detecting
+            ? desktopCopy('正在检查…', 'Checking…')
+            : usesGateway && !detection
+              ? desktopCopy('检查连接', 'Check connection')
+              : desktopCopy('重新检查', 'Re-check')}
         </Button>
         <Button type="submit" variant="primary" size="sm" disabled={busy || detecting || !ready}>
           {busy ? desktopCopy('正在连接…', 'Connecting…') : desktopCopy('连接并继续', 'Connect & Continue')}

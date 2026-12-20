@@ -145,6 +145,13 @@ export function SettingsView() {
       platformId: 'claude-code',
       count: accountCount('claude-code')
     },
+    {
+      id: 'openclaw-accounts',
+      label: 'OpenClaw',
+      icon: Server,
+      platformId: 'openclaw',
+      count: accountCount('openclaw')
+    },
     { id: 'mcp-hub', label: tr('MCP & Workspace'), icon: Server },
     { id: 'dispatch-mcp', label: tr('Dot MCP Connector'), icon: Cable },
     { id: 'mobile-sync', label: tr('Mobile Sync'), icon: Smartphone },
@@ -256,6 +263,7 @@ export function SettingsView() {
             {settingsTab === 'orca-accounts' && <OrcaAccountsSettingsPanel />}
             {settingsTab === 'kiro-accounts' && <AcpAccountsSettingsPanel key="kiro" platformId="kiro" />}
             {settingsTab === 'claude-code-accounts' && <AcpAccountsSettingsPanel key="claude-code" platformId="claude-code" />}
+            {settingsTab === 'openclaw-accounts' && <AcpAccountsSettingsPanel key="openclaw" platformId="openclaw" />}
             {settingsTab === 'dispatch-mcp' && <DispatchMcpSettingsPanel />}
             {settingsTab === 'mobile-sync' && <MobileSyncSettingsPanel />}
             <ProxyPoolSection

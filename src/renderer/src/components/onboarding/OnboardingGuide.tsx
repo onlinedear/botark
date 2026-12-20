@@ -53,6 +53,7 @@ interface PlatformGuideItem {
     | 'ds-bot-accounts'
     | 'kiro-accounts'
     | 'claude-code-accounts'
+    | 'openclaw-accounts'
   accountRule: string
   importMethods: string
   workbenchCards: Array<{ title: string; summary: string }>
@@ -298,6 +299,7 @@ function FullScreenGuideBody({
       | 'ds-bot-accounts'
       | 'kiro-accounts'
       | 'claude-code-accounts'
+      | 'openclaw-accounts'
   ) => {
     markOnboardingSeen()
     setOnboardingOpen(false)

@@ -80,7 +80,8 @@ async function purgeCredentials() {
     'ds-bot': bridge?.dsBot,
     orca: bridge?.orca,
     kiro: bridge?.acp,
-    'claude-code': bridge?.acp
+    'claude-code': bridge?.acp,
+    openclaw: bridge?.acp
   }
   const grokSessionIds = listGrokAuthAccountIds()
   for (const id of grokSessionIds) {

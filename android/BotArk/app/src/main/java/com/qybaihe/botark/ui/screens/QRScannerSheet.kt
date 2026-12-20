@@ -135,7 +135,7 @@ fun QRScannerSheet(
                 ) {
                     CameraXQrPreview(
                         onCodeScanned = { code ->
-                            if (!scannedOnce && !pairingBusy && code.startsWith("botark://", ignoreCase = true)) {
+                            if (!scannedOnce && !pairingBusy && (code.startsWith("link://", ignoreCase = true) || code.startsWith("botark://", ignoreCase = true))) {
                                 scannedOnce = true
                                 manualUri = code
                                 onPair(code)
@@ -180,7 +180,7 @@ fun QRScannerSheet(
                     OutlinedTextField(
                         value = manualUri,
                         onValueChange = { manualUri = it },
-                        placeholder = { Text("botark://pair?...", fontSize = 12.sp, fontFamily = FontFamily.Monospace) },
+                        placeholder = { Text("link://pair?...", fontSize = 12.sp, fontFamily = FontFamily.Monospace) },
                         maxLines = 2,
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace),
                         modifier = Modifier.weight(1f)

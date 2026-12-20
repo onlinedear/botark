@@ -89,6 +89,7 @@ import type {
   AcpAuthStatus,
   AcpConfigureRequest,
   AcpDetection,
+  AcpGatewayConfig,
   AcpMainEvent,
   AcpPresetId,
   AcpRpcRequest,
@@ -105,7 +106,8 @@ import type {
   MobileSendCommand,
   MobileSendResult,
   MobileSyncStateView,
-  MobileWorkspaceSnapshot
+  MobileWorkspaceSnapshot,
+  MobileRelayConfig
 } from './mobileSync'
 
 /** Controls embedded platform web sessions (Electron WebContentsView). */
@@ -320,7 +322,17 @@ export interface OrcaBridge {
 /** Local ACP agents (Kiro CLI, …) run as child processes of the main process. */
 export interface AcpBridge {
   configure(request: AcpConfigureRequest): Promise<AcpAuthStatus>
-  detect(request: { presetId: AcpPresetId; cwd?: string; binaryPath?: string }): Promise<AcpDetection>
+  /**
+   * Gateway presets: pass `gateway`; with `accountId` and `gateway.keepSecret`
+   * the stored secret of that account is used, so the renderer never needs it.
+   */
+  detect(request: {
+    presetId: AcpPresetId
+    cwd?: string
+    binaryPath?: string
+    accountId?: string
+    gateway?: AcpGatewayConfig
+  }): Promise<AcpDetection>
   authStatus(accountId: string): Promise<AcpAuthStatus>
   listAccounts(): Promise<AcpAuthStatus[]>
   clearAuth(accountId: string): Promise<AcpAuthStatus>
@@ -334,6 +346,7 @@ export interface MobileSyncBridge {
   stop(): Promise<MobileSyncStateView>
   rotatePairing(): Promise<MobileSyncStateView>
   setIncludeDirectCredentials(enabled: boolean): Promise<MobileSyncStateView>
+  setRelayConfig(config: MobileRelayConfig): Promise<MobileSyncStateView>
   revokeDevice(deviceId: string): Promise<MobileSyncStateView>
   exportOfflineBundle(): Promise<
     | { canceled: true }

@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/Button'
 import { SwitchPill } from '@/components/ui/Controls'
 import { getBridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
+import { MobileRelaySection } from './MobileRelaySection'
 
 function formatTime(ms: number): string {
   try {
@@ -241,8 +242,8 @@ export function MobileSyncSettingsPanel() {
 
             <div className="flex items-center justify-between gap-3 rounded-xl bg-main px-3.5 py-2.5 ring-1 ring-line/50">
               <div className="min-w-0">
-                <p className="text-[12.5px] font-medium text-ink">{desktopCopy("同步 Hermes 脱机直连凭据", "Include credentials for direct Hermes access")}</p>
-                <p className="truncate text-[11.5px] text-ink-muted">{desktopCopy("电脑休眠时手机仍可直连远程 Hermes Gateway", "Connect directly to a remote Hermes gateway while your computer is asleep.")}</p>
+                <p className="text-[12.5px] font-medium text-ink">{desktopCopy("允许手机脱机直连 Hermes / OpenClaw", "Let the phone connect directly to Hermes / OpenClaw")}</p>
+                <p className="truncate text-[11.5px] text-ink-muted">{desktopCopy("电脑休眠或关机时，手机仍能直连远程网关。OpenClaw 会给手机单独配一个设备令牌", "Keeps remote gateways usable while this computer sleeps. OpenClaw gets the phone its own device token.")}</p>
               </div>
               <SwitchPill
                 checked={state?.includeDirectCredentials ?? true}
@@ -274,10 +275,12 @@ export function MobileSyncSettingsPanel() {
               disabled={busy}
               onClick={() => void handleExportOfflineBundle()}
             >
-              <ArkExportDocSvg className="size-3.5" />{desktopCopy("导出离线同步包 (.botark-sync)", "Export offline sync package (.botark-sync)")}</Button>
+              <ArkExportDocSvg className="size-3.5" />{desktopCopy("导出离线同步包 (.link-sync)", "Export offline sync package (.link-sync)")}</Button>
           </div>
         </div>
       </div>
+
+      <MobileRelaySection state={state} onState={setState} />
 
       {/* Offline Export Result */}
       {exportedBundle && (

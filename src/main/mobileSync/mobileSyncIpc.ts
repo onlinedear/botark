@@ -24,6 +24,14 @@ import {
   MobileSyncServer,
   SEND_RETRY_TTL_MS
 } from './mobileSyncServer'
+import { provisionOpenClawForMobile } from '../acp/openclawProvision'
+import {
+  defaultRelayConfigPath,
+  loadRelayConfig,
+  MobileRelayTunnel,
+  normalizeRelayConfig,
+  saveRelayConfig
+} from './mobileRelay'
 
 let syncServer: MobileSyncServer | null = null
 let registered = false
@@ -31,7 +39,27 @@ const pendingSends = new Map<string, { contents: WebContents; finish: (result: M
 const pendingRoomCreates = new Map<string, { contents: WebContents; finish: (result: MobileRoomCreateResult) => void }>()
 const pendingSnapshots = new Map<WebContents, { id: string; promise: Promise<void>; finish: () => void }>()
 
+let relayTunnel: MobileRelayTunnel | null = null
+
+function ensureRelay(): MobileRelayTunnel {
+  if (!relayTunnel) {
+    relayTunnel = new MobileRelayTunnel({
+      // Tunnel up/down changes what the pairing QR advertises and what the panel shows.
+      onChange: () => syncServer?.refreshPairingHosts()
+    })
+    relayTunnel.configure(loadRelayConfig(defaultRelayConfigPath(app.getPath('userData'))), null)
+  }
+  return relayTunnel
+}
+
 function broadcastState(state: MobileSyncStateView): void {
+  // Keep the tunnel in step with the sync server: it forwards to the live port only.
+  const relay = ensureRelay()
+  const config = state.relay ?? relay.view()
+  relay.configure(
+    { mode: config.mode, sshHost: config.sshHost, remotePort: config.remotePort, publicUrl: config.publicUrl },
+    state.running ? state.port : null
+  )
   for (const win of BrowserWindow.getAllWindows()) {
     if (win.isDestroyed() || win.webContents.isDestroyed()) continue
     try {
@@ -171,13 +199,17 @@ function ensureServer(): MobileSyncServer {
       onSendRoomMessage: (command) => dispatchSendToRenderer(MOBILE_SYNC_CHANNELS.sendRoomCommand, command),
       onCreateRoom: dispatchCreateRoomToRenderer,
       refreshSnapshot: requestRendererSnapshot,
-      onStateChange: broadcastState
+      onStateChange: broadcastState,
+      onOpenClawProvision: (request) => provisionOpenClawForMobile(request),
+      relayOrigins: () => ensureRelay().advertisedOrigins(),
+      relayStatus: () => ensureRelay().view()
     })
   }
   return syncServer
 }
 
 export async function stopMobileSyncServer(): Promise<void> {
+  relayTunnel?.stop()
   if (syncServer) {
     await stopServer().catch(() => undefined)
   }
@@ -206,6 +238,17 @@ export function registerMobileSyncIpc(): void {
     return ensureServer().setIncludeDirectCredentials(Boolean(enabled))
   })
 
+  ipcMain.handle(MOBILE_SYNC_CHANNELS.setRelayConfig, async (_event, input: unknown) => {
+    const config = normalizeRelayConfig(input)
+    saveRelayConfig(defaultRelayConfigPath(app.getPath('userData')), config)
+    const srv = ensureServer()
+    const relay = ensureRelay()
+    relay.configure(config, srv.getState().running ? srv.getState().port : null)
+    // Remote access is the point of the server relay, so make sure sync is listening.
+    if (config.mode === 'server' && !srv.getState().running) return srv.start()
+    return srv.refreshPairingHosts()
+  })
+
   ipcMain.handle(MOBILE_SYNC_CHANNELS.revokeDevice, (_event, deviceId: unknown) => {
     if (typeof deviceId !== 'string') throw new TypeError('deviceId must be a string')
     return ensureServer().revokeDevice(deviceId)
@@ -216,17 +259,17 @@ export function registerMobileSyncIpc(): void {
     await requestRendererSnapshot(event.sender)
     const { bundleJson, transferKey, fingerprint } = srv.createOfflineEncryptedBundle()
     const win = BrowserWindow.fromWebContents(event.sender) ?? undefined
-    const defaultName = `Link-Sync-${fingerprint}.botark-sync`
+    const defaultName = `Link-Sync-${fingerprint}.link-sync`
     const result = win
       ? await dialog.showSaveDialog(win, {
           title: nativeDisplayCopy("导出加密同步包（可通过隔空投送发送到 iPhone）", "Export encrypted sync package (can AirDrop to iPhone)"),
           defaultPath: defaultName,
-          filters: [{ name: 'Link Sync Bundle', extensions: ['botark-sync', 'json'] }]
+          filters: [{ name: 'Link Sync Bundle', extensions: ['link-sync', 'botark-sync', 'json'] }]
         })
       : await dialog.showSaveDialog({
           title: nativeDisplayCopy("导出加密同步包（可通过隔空投送发送到 iPhone）", "Export encrypted sync package (can AirDrop to iPhone)"),
           defaultPath: defaultName,
-          filters: [{ name: 'Link Sync Bundle', extensions: ['botark-sync', 'json'] }]
+          filters: [{ name: 'Link Sync Bundle', extensions: ['link-sync', 'botark-sync', 'json'] }]
         })
     if (result.canceled || !result.filePath) {
       return { canceled: true as const }
@@ -261,6 +304,11 @@ export function registerMobileSyncIpc(): void {
     if (!patch || typeof patch !== 'object') return
     ensureServer().applySnapshotPatch(patch as MobileWorkspaceSnapshotPatch)
   })
+
+  // With the server relay on, start sync at launch so the phone can reach this computer remotely.
+  if (ensureRelay().view().mode === 'server') {
+    void ensureServer().start().catch(() => undefined)
+  }
 
   ipcMain.on(MOBILE_SYNC_CHANNELS.pushEvent, (_event, payload: unknown) => {
     if (!syncServer || !payload || typeof payload !== 'object') return

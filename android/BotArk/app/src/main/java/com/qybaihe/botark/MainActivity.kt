@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         val data = intent.data
-        if (data != null && data.scheme.equals("botark", ignoreCase = true)) {
+        if (data != null && (data.scheme.equals("link", ignoreCase = true) || data.scheme.equals("botark", ignoreCase = true))) {
             viewModel.pair(data.toString())
         }
         if (BuildConfig.DEBUG) {

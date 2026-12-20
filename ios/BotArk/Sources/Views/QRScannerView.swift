@@ -24,7 +24,7 @@ struct QRScannerSheet: View {
                             .foregroundStyle(.secondary)
 
                         HStack(spacing: 8) {
-                            TextField("botark://pair?...", text: $manualUri, axis: .vertical)
+                            TextField("link://pair?...", text: $manualUri, axis: .vertical)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .font(.system(size: 12, design: .monospaced))
@@ -137,7 +137,7 @@ struct QRScannerSheet: View {
                         .foregroundStyle(Color("AccentColor"))
                     Text(String(localized: "No rear camera detected"))
                         .font(.subheadline.weight(.semibold))
-                    Text(String(localized: "In the Xcode simulator, paste the botark://pair?... link from the desktop app below, or open the link directly."))
+                    Text(String(localized: "In the Xcode simulator, paste the link://pair?... link from the desktop app below, or open the link directly."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -186,6 +186,11 @@ struct QRScannerSheet: View {
     private func performPairing(uri: String) async {
         localError = nil
         await store.pair(withUri: uri)
+        if store.pendingOpenClawSetup != nil {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            dismiss()
+            return
+        }
         if store.connectionState.isBridgeConnected {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             dismiss()
