@@ -1,5 +1,7 @@
 import { desktopCopy, useDesktopLocale } from '@/lib/desktopCopy'
 import { type ReactNode, Fragment, createElement, memo, useEffect, useMemo, useRef, useState } from 'react'
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
 import { Check, Copy, Download, Image as ImageIcon, X, ZoomIn } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { t } from '@/lib/i18n'
@@ -204,19 +206,168 @@ interface HandlerUsage {
   used: boolean
 }
 
+const MATH_HTML_CACHE_LIMIT = 512
+const mathHtmlCache = new Map<string, string>()
+
+/** Render LaTeX with KaTeX (`throwOnError: false`); returns null so callers can fall back to source text. */
+export function renderKatexHtml(tex: string, displayMode: boolean): string | null {
+  const key = `${displayMode ? 'B' : 'I'}:${tex}`
+  const cached = mathHtmlCache.get(key)
+  if (cached !== undefined) {
+    mathHtmlCache.delete(key)
+    mathHtmlCache.set(key, cached)
+    return cached
+  }
+  let html: string | null = null
+  try {
+    html = katex.renderToString(tex, {
+      displayMode,
+      throwOnError: false,
+      strict: 'ignore',
+      output: 'html',
+      maxExpand: 1000
+    })
+  } catch {
+    html = null
+  }
+  if (html !== null) {
+    mathHtmlCache.set(key, html)
+    if (mathHtmlCache.size > MATH_HTML_CACHE_LIMIT) {
+      mathHtmlCache.delete(mathHtmlCache.keys().next().value!)
+    }
+  }
+  return html
+}
+
+function isEscapedAt(text: string, index: number, floor: number): boolean {
+  let slashes = 0
+  for (let k = index - 1; k >= floor && text[k] === '\\'; k--) slashes++
+  return slashes % 2 === 1
+}
+
+function findDoubleDollarClose(text: string, from: number): number {
+  let cursor = from
+  while (cursor < text.length) {
+    const found = text.indexOf('$$', cursor)
+    if (found === -1) return -1
+    if (!isEscapedAt(text, found, from)) return found
+    cursor = found + 2
+  }
+  return -1
+}
+
+function findInlineMathClose(text: string, from: number, singleDollar: boolean): number {
+  if (!singleDollar) return findDoubleDollarClose(text, from)
+  let cursor = from
+  while (cursor < text.length) {
+    const found = text.indexOf('$', cursor)
+    if (found === -1) return -1
+    if (isEscapedAt(text, found, from)) {
+      cursor = found + 1
+      continue
+    }
+    // A single-$ span cannot contain bare interior dollars or close after whitespace / before a digit (currency guard).
+    if (found === from || /\s/.test(text[found - 1]!) || /[0-9]/.test(text[found + 1] ?? '')) return -1
+    if (text.slice(from, found).includes('\n\n')) return -1
+    return found
+  }
+  return -1
+}
+
+function findBracketMathClose(text: string, from: number, closer: '\\)' | '\\]'): number {
+  let cursor = from
+  while (cursor < text.length) {
+    const found = text.indexOf(closer, cursor)
+    if (found === -1) return -1
+    if (!isEscapedAt(text, found, from)) return found
+    cursor = found + closer.length
+  }
+  return -1
+}
+
+function renderMathNode(tex: string, rawSource: string, displayMode: boolean, key: string, inlineContext: boolean): ReactNode {
+  const html = renderKatexHtml(tex, displayMode)
+  if (html === null) return rawSource
+  if (!displayMode) {
+    return (
+      <span
+        key={key}
+        className="inline-block max-w-full align-middle text-ink"
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    )
+  }
+  if (inlineContext) {
+    return (
+      <span
+        key={key}
+        className="my-2 block overflow-x-auto py-1 text-ink"
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    )
+  }
+  return (
+    <div
+      key={key}
+      className="my-2.5 overflow-x-auto py-1 text-ink"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  )
+}
+
+/** Detect display-math delimiters (`$$` / `\[`) left open at the end of a line outside inline code. */
+function unclosedDisplayMathOnLine(line: string): '$$' | '\\]' | null {
+  let i = 0
+  while (i < line.length) {
+    const ch = line[i]!
+    if (ch === '\\' && line[i + 1] === '$') {
+      i += 2
+      continue
+    }
+    if (ch === '`') {
+      const close = line.indexOf('`', i + 1)
+      if (close === -1) return null
+      i = close + 1
+      continue
+    }
+    if (ch === '\\' && line[i + 1] === '[') {
+      const close = findBracketMathClose(line, i + 2, '\\]')
+      if (close === -1) return '\\]'
+      i = close + 2
+      continue
+    }
+    if (ch === '$' && line[i + 1] === '$' && !isEscapedAt(line, i, 0)) {
+      const close = findInlineMathClose(line, i + 2, false)
+      if (close === -1) return '$$'
+      i = close + 2
+      continue
+    }
+    if (ch === '$' && line[i + 1] && !/\s/.test(line[i + 1]!) && !isEscapedAt(line, i, 0)) {
+      const close = findInlineMathClose(line, i + 1, true)
+      if (close !== -1) {
+        i = close + 1
+        continue
+      }
+    }
+    i += 1
+  }
+  return null
+}
+
 function renderInline(
   text: string,
   keyPrefix: string,
   onFileLinkClick?: (path: string, label: string) => void,
   suppressWorkspaceImages?: boolean,
   onLinkClick?: (href: string, label: string) => boolean,
-  handlers?: HandlerUsage
+  handlers?: HandlerUsage,
+  inLinkLabel = false
 ): ReactNode[] {
   const nodes: ReactNode[] = []
   const scanLink = createInlineLinkScanner(text)
   const bareUrl = /https?:\/\/[^\s<>)]+/y
-  const candidates = /[*!\[`~h]/g
-  const afterUnmatchedBrackets = /[*`~h]/g
+  const candidates = /[*!\[`~h$\\]/g
+  const afterUnmatchedBrackets = /[*`~h$\\]/g
   let nextStar = -1
   let nextTilde = -1
   let nextBacktick = -1
@@ -230,10 +381,38 @@ function renderInline(
     const start = match.index
     let end = start
     let link: InlineLink | undefined
+    let math: { tex: string; displayMode: boolean } | undefined
     switch (match[0]) {
+      case '$': {
+        const double = text[start + 1] === '$'
+        const content = start + (double ? 2 : 1)
+        if (!double && (!text[content] || /\s/.test(text[content]!))) continue
+        const close = findInlineMathClose(text, content, !double)
+        if (close > content) {
+          end = close + (double ? 2 : 1)
+          math = { tex: text.slice(content, close), displayMode: double }
+        }
+        break
+      }
+      case '\\': {
+        const next = text[start + 1]
+        if (next === '$') {
+          end = start + 2
+          break
+        }
+        if (next === '(' || next === '[') {
+          const closer = next === '(' ? '\\)' : '\\]'
+          const close = findBracketMathClose(text, start + 2, closer)
+          if (close > start + 2 && text.slice(start + 2, close).trim()) {
+            end = close + 2
+            math = { tex: text.slice(start + 2, close), displayMode: next === '[' }
+          }
+        }
+        break
+      }
       case '[':
       case '!': {
-        if (match[0] === '!' && text[start + 1] !== '[') continue
+        if (inLinkLabel || (match[0] === '!' && text[start + 1] !== '[')) continue
         const candidate = scanLink(start)
         link = candidate ?? undefined
         if (link) end = link.end
@@ -271,8 +450,10 @@ function renderInline(
         if (nextBacktick > start + 1) end = nextBacktick + 1
         break
       case 'h':
-        bareUrl.lastIndex = start
-        if (bareUrl.test(text)) end = bareUrl.lastIndex
+        if (!inLinkLabel) {
+          bareUrl.lastIndex = start
+          if (bareUrl.test(text)) end = bareUrl.lastIndex
+        }
         break
     }
     if (end === start) continue
@@ -282,7 +463,11 @@ function renderInline(
     if (start > last) {
       nodes.push(text.slice(last, start))
     }
-    if (link?.image) {
+    if (math) {
+      nodes.push(renderMathNode(math.tex, text.slice(start, end), math.displayMode, `${keyPrefix}-math-${i}`, true))
+    } else if (token === '\\$') {
+      nodes.push('$')
+    } else if (link?.image) {
       const alt = label
       const url = href
       if (/^data:video\//i.test(url) || (/^https?:\/\//i.test(url) && /\.(mp4|m4v|webm|mov|mkv)(?:[?#].*)?$/i.test(url))) {
@@ -312,8 +497,8 @@ function renderInline(
         if (!suppressWorkspaceImages) {
           const cleanPath = url.replace(/^\/?fs\/raw\//i, '').replace(/^\/+/, '')
           const label = alt || cleanPath.split('/').pop() || cleanPath
+          if (handlers) handlers.used = true
           if (onFileLinkClick) {
-            if (handlers) handlers.used = true
             nodes.push(
               <button
                 key={`${keyPrefix}-wimg-${i}`}
@@ -332,8 +517,10 @@ function renderInline(
         nodes.push(text.slice(start, end))
       }
     } else if (link) {
+      const renderLabel = (suffix: string) =>
+        renderInline(label, `${keyPrefix}-${suffix}-${i}`, undefined, suppressWorkspaceImages, undefined, undefined, true)
       if (/^https?:\/\//i.test(href)) {
-        if (onLinkClick && handlers) handlers.used = true
+        if (handlers) handlers.used = true
         nodes.push(
           <a
             key={`${keyPrefix}-a-${i}`}
@@ -347,80 +534,103 @@ function renderInline(
             }}
             className="font-medium text-accent-600 underline decoration-accent-600/40 underline-offset-2 hover:decoration-accent-600"
           >
-            {label}
+            {renderLabel('a')}
           </a>
         )
       } else if (
-        onFileLinkClick &&
-        (href.startsWith('workspace/') ||
-          /^(sediment|dotfile|dotatt|harkatt|harkfile|grokatt|grokstore|grokdoc):\/\//i.test(href) ||
-          /\.(md|markdown|txt|json|csv|html|htm|pdf|png|jpe?g|gif|webp|svg|py|ts|tsx|js|sh|sql|yaml|yml)$/i.test(href))
+        href.startsWith('workspace/') ||
+        /^(sediment|dotfile|dotatt|harkatt|harkfile|grokatt|grokstore|grokdoc):\/\//i.test(href) ||
+        /\.(md|markdown|txt|json|csv|html|htm|pdf|png|jpe?g|gif|webp|svg|py|ts|tsx|js|sh|sql|yaml|yml)$/i.test(href)
       ) {
         if (handlers) handlers.used = true
-        nodes.push(
-          <button
-            key={`${keyPrefix}-f-${i}`}
-            type="button"
-            onClick={() => onFileLinkClick(href.replace(/^\/+/, ''), label)}
-            className="inline-flex items-center gap-1 rounded-md border border-line bg-accent-50/80 px-2 py-0.5 font-mono text-[12px] font-medium text-accent-600 transition-colors hover:bg-accent-100"
-          >
-            📄 {label}
-          </button>
-        )
+        if (onFileLinkClick) {
+          nodes.push(
+            <button
+              key={`${keyPrefix}-f-${i}`}
+              type="button"
+              onClick={() => onFileLinkClick(href.replace(/^\/+/, ''), label)}
+              className="inline-flex items-center gap-1 rounded-md border border-line bg-accent-50/80 px-2 py-0.5 font-mono text-[12px] font-medium text-accent-600 transition-colors hover:bg-accent-100"
+            >
+              📄 {renderLabel('f')}
+            </button>
+          )
+        } else if (onLinkClick) {
+          nodes.push(
+            <button
+              key={`${keyPrefix}-act-${i}`}
+              type="button"
+              onClick={() => onLinkClick(href, label)}
+              className="font-medium text-accent-600 underline decoration-accent-600/40 underline-offset-2 hover:decoration-accent-600"
+            >
+              {renderLabel('act')}
+            </button>
+          )
+        } else {
+          nodes.push(renderLabel('l'))
+        }
       } else if (href.startsWith('#hark:') || href.startsWith('hark:')) {
         nodes.push(
           <span
             key={`${keyPrefix}-hk-${i}`}
             className="inline-flex items-center gap-1 rounded-full border border-accent-600/30 bg-accent-50 px-2.5 py-0.5 text-[12px] font-medium text-accent-600"
           >
-            ⚡ {label}
+            ⚡ {renderLabel('hk')}
           </span>
         )
-      } else if (onLinkClick && href) {
+      } else if (href) {
         if (handlers) handlers.used = true
-        nodes.push(
-          <button
-            key={`${keyPrefix}-act-${i}`}
-            type="button"
-            onClick={() => onLinkClick(href, label)}
-            className="font-medium text-accent-600 underline decoration-accent-600/40 underline-offset-2 hover:decoration-accent-600"
-          >
-            {label}
-          </button>
-        )
+        if (onLinkClick) {
+          nodes.push(
+            <button
+              key={`${keyPrefix}-act-${i}`}
+              type="button"
+              onClick={() => onLinkClick(href, label)}
+              className="font-medium text-accent-600 underline decoration-accent-600/40 underline-offset-2 hover:decoration-accent-600"
+            >
+              {renderLabel('act')}
+            </button>
+          )
+        } else {
+          nodes.push(renderLabel('l'))
+        }
       } else {
-        nodes.push(label)
+        nodes.push(renderLabel('l'))
       }
     } else if (token.startsWith('**')) {
       nodes.push(
         <strong key={`${keyPrefix}-b-${i}`} className="font-semibold text-ink">
-          {renderInline(token.slice(2, -2), `${keyPrefix}-b-${i}`, onFileLinkClick, suppressWorkspaceImages, onLinkClick, handlers)}
+          {renderInline(token.slice(2, -2), `${keyPrefix}-b-${i}`, onFileLinkClick, suppressWorkspaceImages, onLinkClick, handlers, inLinkLabel)}
         </strong>
       )
     } else if (token.startsWith('~~')) {
       nodes.push(
         <del key={`${keyPrefix}-s-${i}`} className="text-ink-muted line-through">
-          {token.slice(2, -2)}
+          {renderInline(token.slice(2, -2), `${keyPrefix}-s-${i}`, onFileLinkClick, suppressWorkspaceImages, onLinkClick, handlers, inLinkLabel)}
         </del>
       )
     } else if (token.startsWith('`')) {
       const inner = token.slice(1, -1)
-      if (
-        onFileLinkClick &&
-        (inner.startsWith('workspace/') || /^[\w./-]+\.(md|markdown|html|json|csv|txt|py|ts|tsx|js)$/i.test(inner))
-      ) {
+      if (!inLinkLabel && (inner.startsWith('workspace/') || /^[\w./-]+\.(md|markdown|html|json|csv|txt|py|ts|tsx|js)$/i.test(inner))) {
         if (handlers) handlers.used = true
-        nodes.push(
-          <button
-            key={`${keyPrefix}-fc-${i}`}
-            type="button"
-            onClick={() => onFileLinkClick(inner.replace(/^\/+/, ''), inner)}
-            title={desktopCopy("点击原生打开预览", "Click to open a raw preview")}
-            className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[0.9em] text-accent-600 underline decoration-dotted underline-offset-2 hover:bg-hover"
-          >
-            {inner}
-          </button>
-        )
+        if (onFileLinkClick) {
+          nodes.push(
+            <button
+              key={`${keyPrefix}-fc-${i}`}
+              type="button"
+              onClick={() => onFileLinkClick(inner.replace(/^\/+/, ''), inner)}
+              title={desktopCopy("点击原生打开预览", "Click to open a raw preview")}
+              className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[0.9em] text-accent-600 underline decoration-dotted underline-offset-2 hover:bg-hover"
+            >
+              {inner}
+            </button>
+          )
+        } else {
+          nodes.push(
+            <code key={`${keyPrefix}-c-${i}`} className="rounded bg-sunken px-1 py-0.5 font-mono text-[0.9em]">
+              {inner}
+            </code>
+          )
+        }
       } else {
         nodes.push(
           <code key={`${keyPrefix}-c-${i}`} className="rounded bg-sunken px-1 py-0.5 font-mono text-[0.9em]">
@@ -431,11 +641,11 @@ function renderInline(
     } else if (token.startsWith('*')) {
       nodes.push(
         <em key={`${keyPrefix}-i-${i}`} className="italic">
-          {token.slice(1, -1)}
+          {renderInline(token.slice(1, -1), `${keyPrefix}-i-${i}`, onFileLinkClick, suppressWorkspaceImages, onLinkClick, handlers, inLinkLabel)}
         </em>
       )
     } else if (/^https?:\/\//i.test(token)) {
-      if (onLinkClick && handlers) handlers.used = true
+      if (handlers) handlers.used = true
       nodes.push(
         <a
           key={`${keyPrefix}-u-${i}`}
@@ -512,6 +722,59 @@ function renderBlocks(
       if (i < lines.length) i += 1
       blocks.push(<CodeBlock key={`code-${block++}`} lang={lang} code={code.join('\n')} />)
       continue
+    }
+
+    // Standalone display math block ($$...$$ or \[...\], single- or multi-line)
+    const trimmedMathLine = line.trim()
+    if (trimmedMathLine.startsWith('$$') || trimmedMathLine.startsWith('\\[')) {
+      const opener = trimmedMathLine.startsWith('$$') ? '$$' : '\\['
+      const closer = opener === '$$' ? '$$' : '\\]'
+      const openIdx = line.indexOf(opener)
+      const sameLineClose = opener === '$$'
+        ? findDoubleDollarClose(trimmedMathLine, 2)
+        : findBracketMathClose(trimmedMathLine, 2, '\\]')
+      if (sameLineClose > 2 && !trimmedMathLine.slice(sameLineClose + closer.length).trim()) {
+        const tex = trimmedMathLine.slice(2, sameLineClose).trim()
+        if (tex) {
+          blocks.push(renderMathNode(tex, trimmedMathLine, true, `math-${block++}`, false))
+          i += 1
+          continue
+        }
+      } else if (sameLineClose === -1) {
+        const rawLines = [line]
+        const texLines = [line.slice(openIdx + opener.length)]
+        let closed = false
+        let remainder = ''
+        i += 1
+        while (i < lines.length) {
+          const cur = lines[i] ?? ''
+          rawLines.push(cur)
+          const closeIdx = closer === '$$' ? findDoubleDollarClose(cur, 0) : findBracketMathClose(cur, 0, '\\]')
+          if (closeIdx >= 0) {
+            texLines.push(cur.slice(0, closeIdx))
+            remainder = cur.slice(closeIdx + closer.length).trim()
+            closed = true
+            i += 1
+            break
+          }
+          texLines.push(cur)
+          i += 1
+        }
+        const tex = texLines.join('\n').trim()
+        if (closed && tex) {
+          blocks.push(renderMathNode(tex, rawLines.join('\n'), true, `math-${block++}`, false))
+          if (remainder) {
+            blocks.push(...renderBlocks(remainder, onFileLinkClick, suppressWorkspaceImages, onLinkClick, handlers))
+          }
+        } else {
+          blocks.push(
+            <p key={`p-${block++}`} className="my-1 whitespace-pre-wrap leading-[1.6] first:mt-0 last:mb-0">
+              {rawLines.join('\n')}
+            </p>
+          )
+        }
+        continue
+      }
     }
 
     // Horizontal rule
@@ -814,7 +1077,7 @@ function saveStreamCursor(cursor: MarkdownStreamCursor): void {
  */
 export function renderMarkdownBlocks(text: string, options: MarkdownBlockOptions): ReactNode[] {
   const suppress = options.suppressWorkspaceImages ? 1 : 0
-  const neutralFlags = `${options.locale}|0|${suppress}|0`
+  const neutralFlags = `${options.locale}|neutral|${suppress}`
   const flags = `${options.locale}|${handlerId(options.onFileLinkClick)}|${suppress}|${handlerId(options.onLinkClick)}`
   const hasCr = text.includes('\r')
   const hasHatch = text.includes('[[hatch_widget:')
@@ -830,6 +1093,7 @@ export function renderMarkdownBlocks(text: string, options: MarkdownBlockOptions
   let lastCompletedEnd = 0
   let hasContent = false
   let inFence = false
+  let mathCloser: '$$' | '\\]' | null = null
   let elements = prevElements
 
   const parse = (slice: string, handlers?: HandlerUsage) =>
@@ -848,8 +1112,15 @@ export function renderMarkdownBlocks(text: string, options: MarkdownBlockOptions
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
     const nextOffset = lineOffset + line.length + 1
-    if (line.trimStart().startsWith('```')) inFence = !inFence
-    if (!inFence && !line.trim()) {
+    if (mathCloser) {
+      const closeIdx = mathCloser === '$$' ? findDoubleDollarClose(line, 0) : findBracketMathClose(line, 0, '\\]')
+      if (closeIdx >= 0) mathCloser = null
+    } else if (line.trimStart().startsWith('```')) {
+      inFence = !inFence
+    } else if (!inFence) {
+      mathCloser = unclosedDisplayMathOnLine(line)
+    }
+    if (!inFence && !mathCloser && !line.trim()) {
       if (hasContent) {
         const slice = tail.slice(blockStart, lineOffset)
         const nodes = blockNodes(slice)
@@ -913,7 +1184,7 @@ export const MarkdownText = memo(function MarkdownText({
   }))
   const hasFileLink = Boolean(onFileLinkClick)
   const hasLink = Boolean(onLinkClick)
-  const plain = !/[*_`#\-|>~\[\]]|\n\d+\.|https?:\/\//.test(text) && !text.includes('```')
+  const plain = !/[*_`#\-|>~[\]$\\]|\n\d+\.|https?:\/\//.test(text) && !text.includes('```')
   const nodes = useMemo(
     () => plain ? null : renderMarkdownBlocks(text, {
       locale,

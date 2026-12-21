@@ -1,6 +1,7 @@
 import { nativeDisplayCopy } from '../nativeDisplayCopy'
-import { BrowserWindow, Notification, session as electronSession, shell, type WebContents } from 'electron'
+import { BrowserWindow, Notification, dialog, session as electronSession, shell, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { MuseMainEvent, MuseSessionStatus, WebViewBounds } from '@shared/ipc'
 import {
@@ -45,18 +46,21 @@ import {
   type MuseOptionWidget
 } from '../muse-native'
 import {
-  fetchFsRawPreview,
-  downloadFsRawFile,
-  fetchHttpWorkspaceFile,
   MUSE_WORKSPACE_DOWNLOAD,
   type MuseWorkspaceFile,
   uploadWorkspaceFile,
   buildWorkspaceUploadPath
 } from '../muse-native/fs'
+import {
+  parseMuseArtifactRef,
+  resolveMuseArtifactFile,
+  sanitizeDownloadFilename
+} from '../muse-native/artifacts'
 import { applyProxyToPartition, releaseProxyPoolAccount } from './accountProxy'
 import { abortable } from '../muse-native/lifecycle'
 import type { SubscriptionHandle } from '../muse-native/gateway'
 import { historyAssistantsAfterTurn } from '../muse-native/chat'
+import { chatParentMessageId } from '../muse-native/chatExtractors'
 import {
   cleanMuseChromeUserAgent,
   hasNonEmptyHatchSession,
@@ -96,7 +100,10 @@ import type {
   MuseQuotaSnapshot,
   MuseSchedule,
   MuseSessionMutation,
-  MuseTaskRun
+  MuseTaskRun,
+  MuseWorkspaceDownloadRequest,
+  MuseWorkspaceDownloadResult,
+  MuseWorkspaceFileRequestOptions
 } from '@shared/ipc'
 import { driveEmailOtpLogin } from './museAutoLogin'
 import type { MuseAutoLoginRequest, MuseAutoLoginResult } from '@shared/museBatch'
@@ -215,6 +222,7 @@ interface AccountSession {
   quota?: MuseQuotaSnapshot
   quotaTimer?: ReturnType<typeof setInterval>
   quotaRead?: Promise<MuseQuotaSnapshot>
+  quotaReadChunkHead?: string
   subscriptions: Map<InspectorSubscription, InspectorWatch>
   approvalSnapshots: MuseApprovalSnapshots
   approvalVersion: number
@@ -222,6 +230,8 @@ interface AccountSession {
   hookInstall?: Promise<void>
   chatWatch?: { client: MuseNativeClient; dispose: () => void }
   watchTexts: Map<string, string>
+  /** Last native-web-UI user prompt per session_id, used to keep 1-on-1 replies out of spontaneous forwarding. */
+  externalUserTurnAt: Map<string, number>
   /** Currently selected/active chat session_id for spontaneous watch filtering. */
   activeSessionId?: string
   roomSessions: Set<string>
@@ -378,7 +388,8 @@ export class MuseSessionManager {
           approvalSnapshots: new MuseApprovalSnapshots(),
           approvalVersion: 0,
           roomSessions: new Set(),
-          watchTexts: new Map()
+          watchTexts: new Map(),
+          externalUserTurnAt: new Map()
         }
         this.sessions.set(accountId, next)
         this.startPolling(accountId)
@@ -963,6 +974,13 @@ export class MuseSessionManager {
     if (!conversationId || conversationId === 'muse' || conversationId.startsWith('room-turn-')) return
     const eventSessionId = museEventSessionId(p)
     if (!session.activeSessionId || eventSessionId !== session.activeSessionId || session.roomSessions.has(eventSessionId)) return
+    if (e.name === 'message.user') {
+      session.externalUserTurnAt.set(eventSessionId, Date.now())
+      if (session.externalUserTurnAt.size > 64) {
+        session.externalUserTurnAt.delete(session.externalUserTurnAt.keys().next().value!)
+      }
+      return
+    }
     const id = typeof p['message_id'] === 'string' ? (p['message_id'] as string) : ''
     if (!id) return
     const watched =
@@ -975,6 +993,8 @@ export class MuseSessionManager {
       e.name === 'delta.tool_done' ||
       e.name === 'tool_call.completed'
     if (!watched) return
+    const lastExternalUserAt = session.externalUserTurnAt.get(eventSessionId) ?? 0
+    const spontaneous = !chatParentMessageId(p) && Date.now() - lastExternalUserAt > 10 * 60_000
     const widgets = parseOptionWidgets(p)
     const richWidgets = parseRichWidgets(p)
     const media = parseMediaParts(p)
@@ -994,6 +1014,7 @@ export class MuseSessionManager {
         messageId: `muse_native_${id}`,
         text: body,
         done: false,
+        ...(spontaneous ? { spontaneous: true } : {}),
         widgets: widgets.length ? widgets : undefined,
         richWidgets: richWidgets.length ? richWidgets : undefined,
         media: media.length ? media : undefined
@@ -1011,6 +1032,7 @@ export class MuseSessionManager {
         messageId: `muse_native_${id}`,
         text: placeholder,
         done: false,
+        ...(spontaneous ? { spontaneous: true } : {}),
         widgets: widgets.length ? widgets : undefined,
         richWidgets: richWidgets.length ? richWidgets : undefined,
         media: media.length ? media : undefined
@@ -1030,6 +1052,7 @@ export class MuseSessionManager {
         messageId: `muse_native_${id}`,
         text: next,
         done: false,
+        ...(spontaneous ? { spontaneous: true } : {}),
         widgets: widgets.length ? widgets : undefined,
         richWidgets: richWidgets.length ? richWidgets : undefined,
         media: media.length ? media : undefined
@@ -1049,6 +1072,7 @@ export class MuseSessionManager {
         messageId: `muse_native_${id}`,
         text: body,
         done: isDone,
+        ...(spontaneous ? { spontaneous: true } : {}),
         widgets: widgets.length ? widgets : undefined,
         richWidgets: richWidgets.length ? richWidgets : undefined,
         media: media.length ? media : undefined
@@ -1278,33 +1302,89 @@ export class MuseSessionManager {
     })
   }
 
-  async previewWorkspaceFile(accountId: string, path: string): Promise<MuseWorkspaceFile> {
-    return this.readWorkspaceFile(accountId, path, false)
+  async previewWorkspaceFile(
+    accountId: string,
+    path: string,
+    options?: MuseWorkspaceFileRequestOptions
+  ): Promise<MuseWorkspaceFile> {
+    return this.readWorkspaceFile(accountId, path, false, options)
   }
 
-  private async readWorkspaceFile(accountId: string, path: string, download: boolean): Promise<MuseWorkspaceFile> {
+  private async readWorkspaceFile(
+    accountId: string,
+    path: string,
+    download: boolean,
+    options?: MuseWorkspaceFileRequestOptions & { mimeType?: string }
+  ): Promise<MuseWorkspaceFile> {
     const generation = this.generationFor(accountId)
     const { signal } = generation.controller
     if (generation.rebinding) await abortable(signal, () => generation.rebinding!)
-    const trimmed = path.trim()
-    const isHttp = /^https?:\/\//i.test(trimmed)
-    const isFsRaw = /^https?:\/\/[^/]+\/fs\/raw\//i.test(trimmed)
-    const fetchViaSession = () => fetchHttpWorkspaceFile(this.partitionFetch(accountId, signal), trimmed, download)
-    if (isHttp && !isFsRaw) return abortable(signal, fetchViaSession)
-    if (!(await this.hasSessionCookie(accountId, signal))) {
-      if (isHttp) return abortable(signal, fetchViaSession)
-      throw new Error('Muse account is not signed in')
+    const ref = parseMuseArtifactRef(path, {
+      ...options,
+      sessionId: options?.sessionId || this.sessions.get(accountId)?.activeSessionId || undefined
+    })
+    const isExternalHttp = Boolean(ref.path && /^https?:\/\//i.test(ref.path) && !/^https?:\/\/[^/]+\/fs\/raw\//i.test(ref.path))
+    const signedIn = await this.hasSessionCookie(accountId, signal)
+    if (!signedIn && !isExternalHttp) throw new Error('Muse account is not signed in')
+    if (signedIn) await this.prepareSession('muse', accountId, signal)
+    const httpFetch = this.partitionFetch(accountId, signal)
+    if (!signedIn) {
+      return abortable(signal, () => resolveMuseArtifactFile(ref, {
+        download,
+        httpFetch,
+        request: async () => { throw new Error('Muse account is not signed in') },
+        requestBinary: async () => { throw new Error('Muse account is not signed in') }
+      }))
     }
-    await this.prepareSession('muse', accountId, signal)
     const client = this.native.get(accountId)
-    try {
-      return await abortable(signal, () => download
-        ? downloadFsRawFile(client.gateway, trimmed)
-        : fetchFsRawPreview(client.gateway, trimmed))
-    } catch (error) {
-      signal.throwIfAborted()
-      if (isHttp) return abortable(signal, fetchViaSession)
-      throw error
+    const useNative = museTransportMode() === 'native'
+    return abortable(signal, () => resolveMuseArtifactFile(ref, {
+      download,
+      httpFetch,
+      request: async (method, params) => {
+        if (useNative) {
+          try {
+            await client.gateway.connect()
+            return unwrapMuseResult(await client.gateway.request(method, params, undefined, signal))
+          } catch (error) {
+            signal.throwIfAborted()
+            if (method !== 'fs.read') throw error
+          }
+        }
+        return abortable(signal, () => this.rpcRaw(accountId, method, params, signal))
+      },
+      requestBinary: async (method, params, timeoutMs, maxResponseBytes) => {
+        if (!useNative) throw new Error('Native binary gateway unavailable')
+        await client.gateway.connect()
+        return client.gateway.requestBinary(method, params, timeoutMs, maxResponseBytes)
+      }
+    }))
+  }
+
+  async downloadWorkspaceFile(
+    accountId: string,
+    request: MuseWorkspaceDownloadRequest
+  ): Promise<MuseWorkspaceDownloadResult> {
+    const file = await this.readWorkspaceFile(accountId, request.path ?? '', true, request)
+    const bytes = Buffer.from(file.dataBase64, 'base64')
+    if (file.truncated || bytes.byteLength !== file.byteLength) {
+      throw new Error('Muse did not return the complete file')
+    }
+    const filename = sanitizeDownloadFilename(request.name, file.path, file.mimeType || request.mimeType)
+    const options = {
+      title: nativeDisplayCopy('保存对话产物', 'Save conversation artifact'),
+      defaultPath: filename
+    }
+    const win = !this.window.isDestroyed() ? this.window : undefined
+    const picked = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+    if (picked.canceled || !picked.filePath) return { ok: true as const, canceled: true as const }
+    await writeFile(picked.filePath, bytes)
+    return {
+      ok: true as const,
+      canceled: false as const,
+      filePath: picked.filePath,
+      filename,
+      byteLength: bytes.byteLength
     }
   }
 
@@ -1347,6 +1427,7 @@ export class MuseSessionManager {
       session.hookInstall = undefined
       session.approvalRead = undefined
       session.quotaRead = undefined
+      session.quotaReadChunkHead = undefined
       session.status.ready = false
       session.status.phase = 'connecting'
       session.status.phaseDetail = undefined
@@ -1371,9 +1452,17 @@ export class MuseSessionManager {
     sendId?: string
   ): Promise<unknown> {
     if (method === MUSE_WORKSPACE_DOWNLOAD) {
-      const path = (params as { path?: unknown } | null)?.path
-      if (typeof path !== 'string') throw new TypeError('Invalid workspace download path')
-      return this.readWorkspaceFile(accountId, path, true)
+      const body = (params as Record<string, unknown> | null) ?? {}
+      const path = body['path']
+      if (path !== undefined && typeof path !== 'string') throw new TypeError('Invalid workspace download path')
+      if (typeof path !== 'string' && typeof body['artifactId'] !== 'string' && typeof body['name'] !== 'string') {
+        throw new TypeError('Invalid workspace download path')
+      }
+      return this.readWorkspaceFile(accountId, typeof path === 'string' ? path : '', true, {
+        artifactId: typeof body['artifactId'] === 'string' ? body['artifactId'] : undefined,
+        name: typeof body['name'] === 'string' ? body['name'] : undefined,
+        sessionId: typeof body['sessionId'] === 'string' ? body['sessionId'] : undefined
+      })
     }
     if (method === 'chat.stream') {
       const body = params && typeof params === 'object' ? params as Record<string, unknown> : {}
@@ -1699,11 +1788,18 @@ export class MuseSessionManager {
 
   async refreshQuota(accountId: string): Promise<MuseQuotaSnapshot> {
     const session = this.sessions.get(accountId)
-    if (session?.quotaRead) return session.quotaRead
+    const chunkHead = this.recentChunks.get(accountId)?.[0]
+    if (session?.quotaRead && session.quotaReadChunkHead === chunkHead) return session.quotaRead
     const request = this.runQuotaRefresh(accountId).finally(() => {
-      if (session?.quotaRead === request) session.quotaRead = undefined
+      if (session?.quotaRead === request) {
+        session.quotaRead = undefined
+        session.quotaReadChunkHead = undefined
+      }
     })
-    if (session) session.quotaRead = request
+    if (session) {
+      session.quotaRead = request
+      session.quotaReadChunkHead = chunkHead
+    }
     return request
   }
 

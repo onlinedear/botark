@@ -31,8 +31,11 @@ public actor DesktopBridgeClient {
     /// that echoes the same capability back in `/pair`, `/snapshot`, and WS snapshots.
     /// `acp-platform-v1`: same contract for "kiro" and "claude-code" (local ACP
     /// agents on the desktop; the phone relays messages and approval decisions).
-    static let syncCapabilities = "orca-platform-v1,acp-platform-v1,openclaw-platform-v1,room-create-v1"
+    /// `decisions-v1`: this build renders unified Decision Inbox quick replies when
+    /// the desktop echoes `decisions-v1`; older desktops omit it and get the legacy UI.
+    static let syncCapabilities = "orca-platform-v1,acp-platform-v1,openclaw-platform-v1,room-create-v1,decisions-v1"
     public static let roomCreateCapability = "room-create-v1"
+    public static let decisionsCapability = "decisions-v1"
 
     /// A pairing host is either a bare LAN/Tailscale IP (reached as
     /// `http://<ip>:<port>`) or a full `https://` relay origin advertised by the
@@ -363,6 +366,38 @@ public actor DesktopBridgeClient {
         if let http = resp as? HTTPURLResponse, http.statusCode == 401 {
             throw DesktopBridgeError.unauthorized
         }
+    }
+
+    public func decideDecision(
+        desktop: PairedDesktopInfo,
+        decisionId: String,
+        optionId: String,
+        clientRequestId: String
+    ) async throws -> DecideDecisionApiResponse {
+        let pathSegment = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#%"))
+        let encodedId = decisionId.addingPercentEncoding(withAllowedCharacters: pathSegment) ?? decisionId
+        guard let url = URL(string: "\(Self.origin(host: desktop.activeHost, port: desktop.port))/api/mobile/v1/decisions/\(encodedId)/decide") else {
+            throw DesktopBridgeError.invalidResponse("Invalid decision URL")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(desktop.deviceToken)", forHTTPHeaderField: "Authorization")
+        req.httpBody = try JSONEncoder().encode(
+            DecideDecisionRequest(optionId: optionId, clientRequestId: clientRequestId)
+        )
+        let (data, resp) = try await session.data(for: req)
+        guard let http = resp as? HTTPURLResponse else {
+            throw DesktopBridgeError.invalidResponse("No HTTP status")
+        }
+        if http.statusCode == 401 { throw DesktopBridgeError.unauthorized }
+        let payload = try? JSONDecoder().decode(DecideDecisionApiResponse.self, from: data)
+        guard (200..<300).contains(http.statusCode), let payload, payload.ok else {
+            throw DesktopBridgeError.serverError(
+                payload?.message ?? String.localizedStringWithFormat(String(localized: "Decision failed (HTTP %lld)"), http.statusCode)
+            )
+        }
+        return payload
     }
 
     /// Opens an authenticated live WebSocket stream to BotArk Desktop.

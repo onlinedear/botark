@@ -14,6 +14,7 @@ import orcaIcon from "@/assets/platforms/orca.svg"
 import kiroIcon from "@lobehub/icons-static-svg/icons/kiro-color.svg"
 import claudeCodeIcon from "@lobehub/icons-static-svg/icons/claudecode-color.svg"
 import openClawIcon from "@lobehub/icons-static-svg/icons/openclaw-color.svg"
+import todayIcon from "@/assets/platforms/today.png"
 
 /**
  * Official brand marks, keyed by platform. Muse uses the white app icon from
@@ -37,7 +38,8 @@ const ICONS: Partial<Record<PlatformId, string>> = {
   orca: orcaIcon,
   kiro: kiroIcon,
   "claude-code": claudeCodeIcon,
-  openclaw: openClawIcon
+  openclaw: openClawIcon,
+  today: todayIcon
 }
 
 /**

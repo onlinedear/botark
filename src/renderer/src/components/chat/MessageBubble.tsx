@@ -91,6 +91,8 @@ function DeliveryState({ message, onRetry }: Pick<MessageBubbleProps, 'message' 
       )
     case 'sent':
       return <Check className="size-3 shrink-0" aria-label={t('Sent')} />
+    case 'superseded':
+      return null
     default:
       return null
   }
@@ -918,6 +920,9 @@ export const MessageBubble = memo(function MessageBubble({
   const openWebSessionAt = useBotStore((s) => s.openWebSessionAt)
   const fallbackBot = useBotStore((s) => (bot ? undefined : s.bots.find((b) => b.id === message.botId)))
   const botMeta = bot ?? fallbackBot
+  const mediaAgentId = message.agentId ?? botMeta?.selectedAgentId
+  const mediaSessionId = botMeta?.activeSessionId
+  const mediaScope = useMemo(() => ({ agentId: mediaAgentId, sessionId: mediaSessionId }), [mediaAgentId, mediaSessionId])
   const [articleExpanded, setArticleExpanded] = useState(false)
   const [copiedMsg, setCopiedMsg] = useState(false)
   const [reactedEmoji, setReactedEmoji] = useState<string | null>(null)
@@ -1196,7 +1201,12 @@ export const MessageBubble = memo(function MessageBubble({
       {/* 4. Media / File / Artifact cards below message text */}
       {!mine && media.length > 0 && (
         <div className={cn('w-full', message.text && 'mt-2')}>
-          <MediaPreview parts={media} accountId={message.accountId} onOpenDoc={openDocument} />
+          <MediaPreview
+            parts={media}
+            accountId={message.accountId}
+            scope={mediaScope}
+            onOpenDoc={openDocument}
+          />
         </div>
       )}
 

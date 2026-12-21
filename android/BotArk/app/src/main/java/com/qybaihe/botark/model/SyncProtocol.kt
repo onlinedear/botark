@@ -199,6 +199,15 @@ data class SyncedMessage(
 }
 
 @Serializable
+data class SyncedApprovalOptionDetail(
+    val kind: String,
+    val label: String? = null,
+    val labelKind: String? = null,
+    val scope: String? = null,
+    val opensUrl: String? = null
+)
+
+@Serializable
 data class SyncedApproval(
     val id: String,
     val status: String = "pending",
@@ -208,6 +217,10 @@ data class SyncedApproval(
     val host: String? = null,
     val decisionOptions: List<String>? = null,
     val reason: String? = null,
+    val hasExplicitTitle: Boolean? = null,
+    val decisionOptionDetails: List<SyncedApprovalOptionDetail>? = null,
+    val createdAt: Double? = null,
+    val expiresAt: Double? = null,
     /** The agent's own wording for a decision (e.g. Claude Code's "allow all edits"); older desktops omit it. */
     val decisionLabels: Map<String, String>? = null
 ) {
@@ -241,6 +254,84 @@ data class SyncedApproval(
     companion object {
         private val ACP_DECISION_ORDER = listOf("allow_once", "allow_session", "allow_always", "deny", "deny_always")
     }
+}
+
+@Serializable
+data class SyncedDecisionOption(
+    val id: String,
+    val label: String,
+    val style: String? = null,
+    val decision: String? = null,
+    val scope: String? = null,
+    val opensUrl: String? = null,
+    val labelVariant: String? = null,
+    val serviceName: String? = null
+) {
+    val displayLabel: String
+        get() {
+            val kind = decision ?: id
+            return when (kind) {
+                "allow_once", "approve" -> if (label != "Allow once") label else "允许一次"
+                "allow_session" -> if (label != "Allow for this task") label else "本次任务允许"
+                "allow_always" -> when {
+                    labelVariant == "uploads" || label == "Always allow uploads to this site" -> "始终允许上传到此网站"
+                    labelVariant == "site" || (scope == "destination_domain" && label == "Always allow this site") -> "始终允许此网站"
+                    labelVariant == "item" || (scope == "entity" && label == "Always allow for this item") -> "始终允许此项目"
+                    labelVariant == "connector_service" && !serviceName.isNullOrBlank() -> "始终允许所有 $serviceName 操作"
+                    labelVariant == "connector_all" || (scope == "connector_all_actions" && label == "Always allow all connector actions") -> "始终允许所有连接器操作"
+                    labelVariant == "always" -> "始终允许"
+                    label != "Always allow" -> label
+                    else -> "始终允许"
+                }
+                "deny", "reject" -> if (label != "Deny") label else "拒绝"
+                "deny_always" -> if (label != "Always deny") label else "始终拒绝"
+                "confirm" -> if (label != "Confirm") label else "确认"
+                "cancel" -> if (label != "Cancel") label else "取消"
+                else -> label
+            }
+        }
+}
+
+@Serializable
+data class SyncedDecision(
+    val id: String,
+    val source: String,
+    val botId: String? = null,
+    val roomId: String? = null,
+    val accountId: String = "",
+    /** Raw platform wire ID kept as String so internal/future sources never fail decoding. */
+    val platformId: String,
+    val approvalId: String? = null,
+    val title: String,
+    val detail: String? = null,
+    val createdAt: Double = 0.0,
+    val expiresAt: Double? = null,
+    val status: String = "pending",
+    val resolvedOptionId: String? = null,
+    val options: List<SyncedDecisionOption> = emptyList()
+) {
+    val platform: PlatformId?
+        get() = PlatformId.entries.firstOrNull { it.wireId == platformId }
+
+    val sourceBadge: String
+        get() = when (source) {
+            "hermes" -> "Hermes"
+            "muse-sentinel" -> "Muse Sentinel"
+            else -> "Link"
+        }
+
+    fun isPending(nowMs: Double = System.currentTimeMillis().toDouble()): Boolean {
+        if (status != "pending") return false
+        val exp = expiresAt
+        return exp == null || exp <= 0.0 || exp > nowMs
+    }
+}
+
+sealed interface DecisionCardFeedback {
+    data class Resolved(val optionLabel: String) : DecisionCardFeedback
+    data object AlreadyResolved : DecisionCardFeedback
+    data object Expired : DecisionCardFeedback
+    data class Failed(val message: String) : DecisionCardFeedback
 }
 
 @Serializable
@@ -330,7 +421,8 @@ data class WorkspaceSnapshot(
     val accounts: Map<String, SyncedAccount> = emptyMap(),
     val messages: Map<String, List<SyncedMessage>> = emptyMap(),
     val approvals: Map<String, List<SyncedApproval>> = emptyMap(),
-    val rooms: List<SyncedRoom> = emptyList()
+    val rooms: List<SyncedRoom> = emptyList(),
+    val decisions: List<SyncedDecision>? = null
 ) {
     companion object {
         val EMPTY = WorkspaceSnapshot()
@@ -376,6 +468,7 @@ data class DirectHermesCredential(
 )
 
 const val MOBILE_CAP_ROOM_CREATE = "room-create-v1"
+const val MOBILE_CAP_DECISIONS = "decisions-v1"
 
 @Serializable
 data class CreateRoomRequest(
@@ -441,6 +534,42 @@ data class CreateRoomApiResponse(
     val code: String? = null,
     val message: String? = null
 )
+
+@Serializable
+data class DecideDecisionRequest(
+    val optionId: String,
+    val clientRequestId: String
+)
+
+@Serializable
+data class DecideDecisionApiResponse(
+    val ok: Boolean = false,
+    val decisionId: String? = null,
+    val optionId: String? = null,
+    val status: String? = null,
+    val alreadyResolved: Boolean? = null,
+    val code: String? = null,
+    val message: String? = null
+)
+
+class DecisionRequestTracker {
+    private val idsByTarget = mutableMapOf<String, String>()
+
+    fun clientRequestId(decisionId: String, optionId: String): String {
+        val key = "$decisionId\u001F$optionId"
+        return idsByTarget.getOrPut(key) { newClientRequestId() }
+    }
+
+    fun clear(decisionId: String) {
+        val prefix = "$decisionId\u001F"
+        idsByTarget.keys.removeAll { it.startsWith(prefix) }
+    }
+
+    companion object {
+        fun newClientRequestId(): String =
+            "and_decide_${UUID.randomUUID().toString().replace("-", "")}"
+    }
+}
 
 data class SnapshotFetchResult(
     val snapshot: WorkspaceSnapshot,
@@ -548,6 +677,7 @@ data class MobileWsEnvelope(
     val status: ConnectionStatus? = null,
     val detail: String? = null,
     val pending: List<SyncedApproval>? = null,
+    val decisions: List<SyncedDecision>? = null,
     val capabilities: List<String>? = null
 )
 

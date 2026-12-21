@@ -17,6 +17,7 @@ import { useBotStore } from '@/store/botStore'
 import { WorkspaceNavButton } from '@/components/sidebar/WorkspaceNavButton'
 import { BotList } from './BotList'
 import { isAcpPlatform, acpAccountsTab } from '@adapters/platforms'
+import { PeerList } from '@/components/peers/PeerList'
 
 interface SidebarProps {
   onAddBot: () => void
@@ -65,6 +66,8 @@ export function Sidebar({ onAddBot }: SidebarProps) {
                     ? 'orca-accounts'
                     : isAcpPlatform(selectedPlatformId)
                       ? acpAccountsTab(selectedPlatformId)
+                    : selectedPlatformId === 'today'
+                      ? 'today-accounts'
                       : 'muse-accounts'
 
   // Typing while the sidebar has focus starts a search.
@@ -84,6 +87,7 @@ export function Sidebar({ onAddBot }: SidebarProps) {
           <WorkspaceNavButton compact />
           <PinnedRoomsList compact />
           <BotList />
+          <PeerList compact />
           <RoomList compact />
         </div>
         <div className="no-drag flex shrink-0 flex-col items-center gap-1.5 pb-3 pt-1">
@@ -155,6 +159,7 @@ export function Sidebar({ onAddBot }: SidebarProps) {
         <WorkspaceNavButton />
         <PinnedRoomsList />
         <BotList />
+        <PeerList />
         <RoomList />
       </div>
 
@@ -179,6 +184,13 @@ export function Sidebar({ onAddBot }: SidebarProps) {
           onClick={() => setSettingsOpen(true, 'mobile-sync')}
         >
           <ArkMobileLinkSvg />
+        </IconButton>
+        <IconButton
+          round
+          label={tr("Peer sync")}
+          onClick={() => setSettingsOpen(true, 'peer-sync')}
+        >
+          <span className="text-[11px] font-semibold">P</span>
         </IconButton>
         <span className="relative shrink-0">
           <IconButton

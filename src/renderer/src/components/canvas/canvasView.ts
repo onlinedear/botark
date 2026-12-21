@@ -9,6 +9,7 @@ import {
 } from '@/workspace/canvasModel'
 import type { CollabRoom } from '@/rooms/model'
 import type { Bot, BotAccount } from '@/types'
+import type { DisplayLocale } from '@shared/displayLocale'
 
 export { stripMarkdownForPreview }
 
@@ -198,24 +199,36 @@ export function greetingPeriodForHour(hour: number): GreetingPeriod {
   return 'evening'
 }
 
-export function formatRelativeTime(at: number, now: number, locale: 'zh' | 'en' | 'ja'): string {
+export function formatRelativeTime(at: number, now: number, locale: DisplayLocale): string {
   if (!Number.isFinite(at) || at <= 0) return ''
   const diff = Math.max(0, now - at)
-  if (diff < 45_000) return locale === 'zh' ? '刚刚' : locale === 'ja' ? 'たった今' : 'just now'
+  if (locale === 'ca') {
+    if (diff < 45_000) return 'Ara mateix'
+    if (diff < HOUR_MS) return `Fa ${Math.floor(diff / MINUTE_MS)} min`
+    if (diff < DAY_MS) return `Fa ${Math.floor(diff / HOUR_MS)} h`
+    if (diff < 7 * DAY_MS) return `Fa ${Math.floor(diff / DAY_MS)} d`
+    return new Intl.DateTimeFormat('ca', { day: 'numeric', month: 'short' }).format(at)
+  }
+  if (diff < 45_000) return locale === 'zh' ? '刚刚' : locale === 'ja' ? 'たった今' : locale === 'es' ? 'ahora mismo' : locale === 'ko' ? '방금' : 'just now'
   if (diff < HOUR_MS) {
     const minutes = Math.floor(diff / MINUTE_MS)
-    return locale === 'zh' ? `${minutes} 分钟前` : locale === 'ja' ? `${minutes}分前` : `${minutes}m ago`
+    return locale === 'zh' ? `${minutes} 分钟前` : locale === 'ja' ? `${minutes}分前` : locale === 'es' ? `hace ${minutes} min` : locale === 'ko' ? `${minutes}분 전` : `${minutes}m ago`
   }
   if (diff < DAY_MS) {
     const hours = Math.floor(diff / HOUR_MS)
-    return locale === 'zh' ? `${hours} 小时前` : locale === 'ja' ? `${hours}時間前` : `${hours}h ago`
+    return locale === 'zh' ? `${hours} 小时前` : locale === 'ja' ? `${hours}時間前` : locale === 'es' ? `hace ${hours} h` : locale === 'ko' ? `${hours}시간 전` : `${hours}h ago`
   }
   if (diff < 7 * DAY_MS) {
     const days = Math.floor(diff / DAY_MS)
-    return locale === 'zh' ? `${days} 天前` : locale === 'ja' ? `${days}日前` : `${days}d ago`
+    return locale === 'zh' ? `${days} 天前` : locale === 'ja' ? `${days}日前` : locale === 'es' ? `hace ${days} d` : locale === 'ko' ? `${days}일 전` : `${days}d ago`
   }
   const date = new Date(at)
-  const month = date.toLocaleString(locale === 'zh' ? 'zh-CN' : locale === 'ja' ? 'ja-JP' : 'en-US', { month: 'short' })
+  const month = date.toLocaleString(
+    locale === 'zh' ? 'zh-CN' : locale === 'ja' ? 'ja-JP' : locale === 'es' ? 'es-ES' : locale === 'ko' ? 'ko-KR' : 'en-US',
+    { month: 'short' }
+  )
+  if (locale === 'es') return `${date.getDate()} ${month}`
+  if (locale === 'ko') return `${month} ${date.getDate()}일`
   return `${month} ${date.getDate()}`
 }
 
@@ -339,18 +352,39 @@ export function isPrimaryApprovalOption(option: MuseApprovalOption, index: numbe
   return index === 0 && (option.kind === 'allow_once' || option.kind === 'allow_session' || option.kind === 'allow_always')
 }
 
-export function needsYouDisplayTitle(item: NeedsYouItem, locale: 'zh' | 'en' | 'ja'): string {
-  if (item.kind === 'failed') return locale === 'zh' ? '消息未发送' : locale === 'ja' ? 'メッセージが送信されませんでした' : 'Message not sent'
-  if (item.kind === 'no-reply') return locale === 'zh' ? '已送达，但没有收到回复' : locale === 'ja' ? '送信済みですが返信がありません' : 'Delivered, but no reply'
+export function needsYouDisplayTitle(item: NeedsYouItem, locale: DisplayLocale): string {
+  if (item.kind === 'failed') {
+    if (locale === 'ca') return 'No s’ha enviat el missatge'
+    return locale === 'zh' ? '消息未发送' : locale === 'ja' ? 'メッセージが送信されませんでした' : locale === 'es' ? 'Mensaje no enviado' : locale === 'ko' ? '메시지를 보내지 못했어요' : 'Message not sent'
+  }
+  if (item.kind === 'no-reply') {
+    if (locale === 'ca') return 'S’ha lliurat, però no hi ha hagut resposta'
+    return locale === 'zh' ? '已送达，但没有收到回复' : locale === 'ja' ? '送信済みですが返信がありません' : locale === 'es' ? 'Entregado, pero sin respuesta' : locale === 'ko' ? '전달됐지만 답장이 없어요' : 'Delivered, but no reply'
+  }
   return item.title
 }
 
-export function formatCanvasSummaryLine(summary: CanvasSummary, locale: 'zh' | 'en' | 'ja'): string {
+export function formatCanvasSummaryLine(summary: CanvasSummary, locale: DisplayLocale): string {
   if (locale === 'zh') {
     return `${summary.needsYouCount} 项待你处理 · ${summary.workingCount} 个进行中 · ${summary.artifactCount} 个产物`
   }
   if (locale === 'ja') {
     return `${summary.needsYouCount} 件が要対応 · ${summary.workingCount} 件が進行中 · ${summary.artifactCount} 件の成果物`
+  }
+  if (locale === 'es') {
+    const needs = summary.needsYouCount === 1 ? '1 pendiente de ti' : `${summary.needsYouCount} pendientes de ti`
+    const working = summary.workingCount === 1 ? '1 en curso' : `${summary.workingCount} en curso`
+    const artifacts = summary.artifactCount === 1 ? '1 artefacto' : `${summary.artifactCount} artefactos`
+    return `${needs} · ${working} · ${artifacts}`
+  }
+  if (locale === 'ko') {
+    return `${summary.needsYouCount}건 확인 필요 · ${summary.workingCount}건 진행 중 · ${summary.artifactCount}개 결과물`
+  }
+  if (locale === 'ca') {
+    const needs = summary.needsYouCount === 1 ? '1 pendent de tu' : `${summary.needsYouCount} pendents de tu`
+    const working = `${summary.workingCount} en curs`
+    const artifacts = summary.artifactCount === 1 ? '1 artefacte' : `${summary.artifactCount} artefactes`
+    return `${needs} · ${working} · ${artifacts}`
   }
   const needs = summary.needsYouCount === 1 ? '1 needs you' : `${summary.needsYouCount} need you`
   const working = summary.workingCount === 1 ? '1 working' : `${summary.workingCount} working`

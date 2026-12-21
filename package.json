@@ -1,7 +1,7 @@
 {
   "name": "botark",
   "productName": "Link",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "private": false,
   "description": "Link — all your personal AI agents in one native desktop workspace (fork of BotArk)",
   "main": "./out/main/index.js",
@@ -36,6 +36,7 @@
     "@radix-ui/react-dialog": "^1.3.1",
     "@radix-ui/react-dropdown-menu": "^2.2.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/katex": "^0.16.8",
     "@types/node": "^24.19.2",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
@@ -66,6 +67,7 @@
     "@types/ws": "^8.18.2",
     "electron-updater": "^6.8.11",
     "https-proxy-agent": "^9.1.0",
+    "katex": "^0.19.1",
     "qrcode": "^1.5.4",
     "socks-proxy-agent": "^10.1.0",
     "undici": "^8.14.1",
@@ -76,7 +78,7 @@
     "type": "git",
     "url": "https://github.com/qybaihe/botark.git"
   },
-  "homepage": "https://github.com/qybaihe/botark",
+  "homepage": "https://botark.space",
   "bugs": {
     "url": "https://github.com/qybaihe/botark/issues"
   }

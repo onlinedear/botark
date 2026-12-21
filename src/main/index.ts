@@ -4,7 +4,8 @@ import { registerSlackIpc, stopSlack } from './slack/slackIpc'
 import { registerWecomIpc, stopWecom } from './wecom/wecomIpc'
 import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
 import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspacePortal'
-import { registerDispatchMcpIpc, stopDispatchConnector } from './mcp/dispatchIpc'
+import { disposeCredentialBroker, registerCredentialVaultIpc } from './credentials/credentialIpc'
+import { maybeStartDispatchConnectorFromEnv, registerDispatchMcpIpc, stopDispatchConnector } from './mcp/dispatchIpc'
 import { join } from 'node:path'
 import { app, autoUpdater, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { SETTINGS_MENU_CHANNEL } from '@shared/settingsMenu'
@@ -32,7 +33,10 @@ import { registerDsBotIpc } from './dsbot/dsBotIpc'
 import { registerOrcaIpc, cancelAllOrcaRuns } from './orca/orcaIpc'
 import { registerAcpIpc, stopAllAcpAgents } from './acp/acpIpc'
 import { cancelAllDsBotRuns } from './dsbot/dsBotClient'
-import { registerMobileSyncIpc, stopMobileSyncServer } from './mobileSync/mobileSyncIpc'
+import { autoStartMobileSyncServer, registerMobileSyncIpc, stopMobileSyncServer } from './mobileSync/mobileSyncIpc'
+import { registerPeerSyncIpc, stopPeerSync } from './peersync/ipc'
+import { registerTodayIpc } from './today/todayIpc'
+import { todayCancelLogin } from './today/todayClient'
 import { applyAllStoredProxies } from './muse/accountProxy'
 import { closeAllLocalProxyBridges } from './localProxyBridge'
 import { hardenVaultFilePermissions, registerVaultIpc } from './securityVault'
@@ -268,6 +272,7 @@ app.on('before-quit', (event) => {
   event.preventDefault()
   if (shutdownStarted) return
   shutdownStarted = true
+  disposeCredentialBroker()
   stopGrokAccountWatch('*')
   closeCelsiusWatcher('*')
   cancelHarkWatch('*')
@@ -279,14 +284,16 @@ app.on('before-quit', (event) => {
   cancelAllOrcaRuns('*')
   stopAllAcpAgents()
   stopCueAccountWatch('*')
+  todayCancelLogin()
   disposeAllMuseManagers()
   const cleanup = Promise.allSettled([
     stopSlack(),
     stopWecom(),
     stopWorkspaces(),
     stopWorkspacePortals(),
-    stopDispatchConnector(),
+    stopDispatchConnector({ awaitPending: true }),
     stopMobileSyncServer(),
+    stopPeerSync(),
     closeAllLocalProxyBridges()
   ])
   const deadline = new Promise<void>((resolve) => {
@@ -318,11 +325,16 @@ app.whenReady().then(async () => {
   registerDsBotIpc()
   registerOrcaIpc(() => mainWindow)
   registerAcpIpc(() => mainWindow)
+  registerTodayIpc(() => mainWindow)
   registerMobileSyncIpc()
+  registerPeerSyncIpc()
+  void autoStartMobileSyncServer()
   registerVaultIpc()
   registerWorkspaceIpc(() => mainWindow)
   registerWorkspacePortalIpc(() => mainWindow)
   registerDispatchMcpIpc(() => mainWindow)
+  registerCredentialVaultIpc(() => mainWindow)
+  void maybeStartDispatchConnectorFromEnv()
   registerSlackIpc(() => mainWindow)
   registerWecomIpc(() => mainWindow)
   registerDisplayIpc()

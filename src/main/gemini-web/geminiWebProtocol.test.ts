@@ -24,7 +24,7 @@ import {
   mergeGeminiWebCookies,
   parseGeminiWebConversation,
   parseGeminiWebConversations,
-  parseJsLiteral
+  parseJsLiteral,
 } from './geminiWebProtocol'
 
 function encodeBatchexecuteChunk(rows: unknown[]): string {
@@ -344,6 +344,49 @@ describe('GeminiWebStreamAccumulator', () => {
       })
     ])
   })
+
+  it('upgrades anonymous early StreamGenerate frames when the candidate ID arrives later', () => {
+    const acc = new GeminiWebStreamAccumulator()
+    acc.push([[[['c_late', 'r_late', null], ['Hello']]]])
+    acc.push([[[['c_late', 'r_late', ''], ['Hello **world**']]]])
+    acc.push([[[['c_late', 'r_late', 'rc_assigned'], ['Hello **world**!']]]])
+    acc.push([[[['c_late', 'r_late', 'rc_alt'], ['Alternate draft']]]])
+
+    expect(acc.snapshot(true)).toMatchObject({
+      conversationId: 'c_late',
+      responseId: 'r_late',
+      candidateId: 'rc_assigned',
+      text: 'Hello **world**!'
+    })
+  })
+
+  it('accumulates anonymous delta frames into one candidate instead of orphaning later chunks', () => {
+    const acc = new GeminiWebStreamAccumulator()
+    acc.push([[[['c_anon', 'r_anon', null], ['Part 1 ']]]])
+    acc.push([[[['c_anon', 'r_anon', null], ['Part 2']]]])
+
+    expect(acc.snapshot(true)?.text).toBe('Part 1 Part 2')
+  })
+
+  it('keeps only the first anonymous candidate per frame when multiple drafts omit candidate IDs', () => {
+    const acc = new GeminiWebStreamAccumulator()
+    acc.push([
+      [[['c_drafts', 'r_drafts', null], ['Draft A']]],
+      [[['c_drafts', 'r_drafts', null], ['Draft B']]]
+    ])
+    expect(acc.snapshot(false)?.text).toBe('Draft A')
+
+    acc.push([
+      [[['c_drafts', 'r_drafts', 'rc_a'], ['Draft A final']]],
+      [[['c_drafts', 'r_drafts', 'rc_b'], ['Draft B final']]]
+    ])
+    expect(acc.snapshot(true)).toMatchObject({
+      conversationId: 'c_drafts',
+      responseId: 'r_drafts',
+      candidateId: 'rc_a',
+      text: 'Draft A final'
+    })
+  })
 })
 
 describe('Gemini Web conversation list & history normalization', () => {
@@ -372,6 +415,19 @@ describe('Gemini Web conversation list & history normalization', () => {
         createdAtMs: undefined,
         gemId: undefined
       }
+    ])
+  })
+
+  it('normalizes bare conversation IDs in MaZiqc lists to the c_-prefixed session ID format', () => {
+    const parsed = parseGeminiWebConversations([
+      [
+        ['0123456789abcdef', 'Bare chat', [1700000500, 0]],
+        ['c_prefixed1234567', 'Prefixed chat', [1700000400, 0]]
+      ]
+    ])
+    expect(parsed.conversations.map((c) => c.conversationId)).toEqual([
+      'c_0123456789abcdef',
+      'c_prefixed1234567'
     ])
   })
 
@@ -530,3 +586,92 @@ describe('PR #146 review regressions (protocol)', () => {
     }
   })
 })
+
+describe('candidate timestamp plausibility', () => {
+  it('ignores small stray numbers before the real [seconds, micros] timestamp', () => {
+    const raw = [
+      [
+        [
+          ['r_user_ts', ['hello'], null, [1700000000, 0]],
+          [
+            [['rc_ans_ts', ['answer'], 2, [1700000002, 0]]]
+          ]
+        ]
+      ]
+    ]
+    const transcript = parseGeminiWebConversation(raw, 'c_ts1')
+    const assistant = transcript.messages.find((m) => m.role === 'assistant')
+    expect(assistant?.createdAt).toBe(1700000002000)
+  })
+})
+
+describe('image-only user turns in Gemini Web history', () => {
+  it('retains AF_initDataCallback user turns with image attachments and empty text', () => {
+    const initData = [
+      {
+        key: 'ds:1',
+        data: [
+          null,
+          [
+            [
+              ['r_img_only', ['', [['https://lh3.googleusercontent.com/uploaded-shot=png', 640, 480]]], null, [1700000010, 0]],
+              [['rc_img_ans', ['A red square.'], null, [1700000012, 0]]]
+            ],
+            [
+              ['r_followup', ['What color was it?'], null, [1700000020, 0]],
+              [['rc_followup_ans', ['Red.'], null, [1700000022, 0]]]
+            ]
+          ]
+        ]
+      }
+    ]
+    const transcript = parseGeminiWebConversation(initData, 'c_img_history')
+    expect(transcript.messages.map((m) => [m.role, m.text])).toEqual([
+      ['user', ''],
+      ['assistant', 'A red square.'],
+      ['user', 'What color was it?'],
+      ['assistant', 'Red.']
+    ])
+    expect(transcript.messages[0]?.media).toEqual([
+      expect.objectContaining({ kind: 'image', path: 'https://lh3.googleusercontent.com/uploaded-shot=png' })
+    ])
+    expect(transcript.title).toBe('What color was it?')
+  })
+
+  it('retains hNvQHb RPC user turns with file/image attachments and empty text while dropping truly empty user turns', () => {
+    const rpcPayload = [
+      [
+        [
+          ['c_img_rpc', 'r_rpc_1'],
+          [1700000020, 0],
+          [['What is this?']],
+          [[['rc_rpc_1', ['A diagram.'], null, [1700000021, 0]]]]
+        ],
+        [
+          ['c_img_rpc', 'r_img_0'],
+          [1700000010, 0],
+          [['', null, [['att_img', 'diagram.png', 'image/png']]]],
+          [[['rc_img_0', ['Uploaded diagram.'], null, [1700000011, 0]]]]
+        ],
+        [
+          ['c_img_rpc', 'r_empty'],
+          [1700000000, 0],
+          [['']],
+          [[['rc_empty', ['stray'], null, [1700000001, 0]]]]
+        ]
+      ]
+    ]
+    const transcript = parseGeminiWebConversation(rpcPayload, 'c_img_rpc')
+    expect(transcript.messages.map((m) => [m.id, m.role, m.text])).toEqual([
+      ['rc_empty', 'assistant', 'stray'],
+      ['r_img_0', 'user', ''],
+      ['rc_img_0', 'assistant', 'Uploaded diagram.'],
+      ['r_rpc_1', 'user', 'What is this?'],
+      ['rc_rpc_1', 'assistant', 'A diagram.']
+    ])
+    expect(transcript.messages.find((m) => m.id === 'r_img_0')?.media).toEqual([
+      expect.objectContaining({ kind: 'image', name: 'diagram.png', mimeType: 'image/png' })
+    ])
+  })
+})
+

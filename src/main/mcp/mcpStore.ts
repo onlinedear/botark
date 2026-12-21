@@ -5,6 +5,11 @@ import { app, safeStorage } from 'electron'
 import { createMutex } from '@shared/proxyPool'
 import type { McpConfigScope, McpServerSource, McpTransportType } from '@shared/workspace'
 import { readJsonFile, writeJsonAtomic } from '../jsonFile'
+import {
+  isSafeStorageBackendAvailable,
+  isSafeStorageEncryptionAvailable,
+  rejectLinuxBasicTextBackend
+} from '../safeStorageGuard'
 import type { ParsedMcpServer } from './configParser'
 
 const STORE_FILE = 'mcp-registry.json'
@@ -26,6 +31,8 @@ export interface StoredMcpServerRecord {
   headerKeys?: string[]
   secretsEnc?: string
   enabled: boolean
+  /** Persisted explicit user consent for launch auto-start; absent in older records means false. */
+  autoStart?: boolean
   needsConfig?: boolean
   source: McpServerSource
   updatedAtMs: number
@@ -122,20 +129,11 @@ function writeRawRegistry(data: McpRegistryFile): void {
 }
 
 export async function isMcpEncryptionAvailable(): Promise<boolean> {
-  try {
-    if (typeof safeStorage?.isAsyncEncryptionAvailable === 'function') {
-      return await safeStorage.isAsyncEncryptionAvailable()
-    }
-    if (typeof safeStorage?.isEncryptionAvailable === 'function') {
-      return safeStorage.isEncryptionAvailable()
-    }
-  } catch {
-    /* unavailable */
-  }
-  return false
+  return isSafeStorageEncryptionAvailable(safeStorage)
 }
 
 async function encryptSecrets(secrets: StoredMcpSecrets): Promise<string> {
+  rejectLinuxBasicTextBackend(safeStorage)
   const available = await isMcpEncryptionAvailable()
   if (!available) {
     throw new Error('系统钥匙串加密（safeStorage）当前不可用，已拒绝明文保存 MCP 密钥（env/headers）')
@@ -149,7 +147,7 @@ async function encryptSecrets(secrets: StoredMcpSecrets): Promise<string> {
 }
 
 async function decryptSecrets(encBase64: string): Promise<StoredMcpSecrets> {
-  const available = await isMcpEncryptionAvailable()
+  const available = await isSafeStorageBackendAvailable(safeStorage)
   if (!available) {
     throw new Error('系统钥匙串加密（safeStorage）当前不可用，无法解密 MCP 密钥')
   }
@@ -196,6 +194,7 @@ async function toStoredRecord(
     ...(headerKeys ? { headerKeys } : {}),
     ...(secretsEnc ? { secretsEnc } : {}),
     enabled: server.enabled,
+    autoStart: server.autoStart === true,
     ...(server.needsConfig ? { needsConfig: true } : {}),
     source,
     updatedAtMs: Date.now()
@@ -223,6 +222,7 @@ async function hydrateRecord(rec: StoredMcpServerRecord): Promise<HydratedMcpSer
       ...(rec.url !== undefined ? { url: rec.url } : {}),
       ...(secrets.headers ? { headers: secrets.headers } : {}),
       enabled: rec.enabled,
+      autoStart: rec.autoStart === true,
       needsConfig: Boolean(rec.needsConfig) || Boolean(decryptError),
       unresolvedVars: []
     },
@@ -339,6 +339,26 @@ export async function savePersistedServersBatch(args: {
       }
       raw.scopes[args.scopeId] = existingScope
     }
+    writeRawRegistry(raw)
+    return countPersisted(raw)
+  })
+}
+
+export async function setPersistedServerAutoStart(args: {
+  targetScope: McpConfigScope
+  scopeId: string
+  serverName: string
+  autoStart: boolean
+}): Promise<number> {
+  return withStoreLock(async () => {
+    const raw = readRawRegistry()
+    const record =
+      args.targetScope === 'global' || args.scopeId === '__global__'
+        ? raw.globalServers[args.serverName]
+        : raw.scopes[args.scopeId]?.servers[args.serverName]
+    if (!record) return countPersisted(raw)
+    record.autoStart = args.autoStart
+    record.updatedAtMs = Date.now()
     writeRawRegistry(raw)
     return countPersisted(raw)
   })

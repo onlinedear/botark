@@ -252,7 +252,8 @@ private fun BotArkRoot(
                 )
                 MainTab.APPROVALS -> ApprovalsScreen(
                     state = state,
-                    onDecide = { item, dec -> viewModel.decideApproval(item, dec) }
+                    onDecide = { item, dec -> viewModel.decideApproval(item, dec) },
+                    onDecideDecision = { decision, option -> viewModel.decideDecision(decision, option) }
                 )
                 MainTab.SYNC -> SyncSettingsScreen(
                     state = state,
@@ -284,7 +285,7 @@ private fun BotArkRoot(
         ) {
             FloatingObsidianDock(
                 currentTab = currentTab,
-                pendingApprovals = state.pendingApprovals.size,
+                pendingApprovals = state.inboxBadgeCount,
                 onSelect = { tab ->
                     activeBotId = null
                     activeRoomId = null

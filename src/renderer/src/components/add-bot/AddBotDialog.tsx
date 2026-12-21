@@ -1,4 +1,4 @@
-import { desktopCopy, desktopNotice, useDesktopLocale } from '@/lib/desktopCopy'
+import { desktopCopy, desktopNotice, desktopPair, useDesktopLocale } from '@/lib/desktopCopy'
 import { GeminiConnectForm } from '@/components/gemini/GeminiConnectForm'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { getPlatform, isAcpPlatform, type AcpPlatformId } from '@adapters/platforms'
@@ -101,52 +101,44 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
       (a.status === 'online' || a.status === 'busy' || a.status === 'attention')
   )
 
-  // If opened with an `initialPlatform` (a platform card's "Add now", a settings
-  // page, or CLI `--open-grok-login`), jump straight into that platform's flow.
-  // Without one, the dialog shows the full platform list.
+  const handlePickPlatform = (platformId: PlatformId) => {
+    if (platformId === 'grok' && liveGrokAccounts.length > 0) {
+      setGrokAccountChoiceOpen(true)
+      return
+    }
+    if (platformId === 'gemini') {
+      setGeminiOpen(true)
+      return
+    }
+    if (platformId === 'hermes') {
+      setHermesConnectOpen(true)
+      return
+    }
+    if (platformId === 'ds-bot') {
+      setDsBotConnectOpen(true)
+      return
+    }
+    if (platformId === 'orca') {
+      setOrcaConnectOpen(true)
+      return
+    }
+    if (isAcpPlatform(platformId)) {
+      setAcpConnectFor(platformId)
+      return
+    }
+    login.start(platformId)
+  }
+
+  // If opened with an `initialPlatform` (e.g. from onboarding or CLI `--open-grok-login`),
+  // jump straight into that platform's login or account picker automatically!
   const autoStartedRef = useRef(false)
   useEffect(() => () => {
     autoStartedRef.current = false
   }, [])
   useEffect(() => {
     if (!open || !isCurrentWizard() || autoStartedRef.current || !initialPlatform) return
-    if (initialPlatform === 'grok') {
-      autoStartedRef.current = true
-      if (liveGrokAccounts.length > 0) {
-        setGrokAccountChoiceOpen(true)
-      } else {
-        login.start('grok')
-      }
-    } else if (initialPlatform === 'gemini') {
-      autoStartedRef.current = true
-      setGeminiOpen(true)
-    } else if (initialPlatform === 'hermes') {
-      autoStartedRef.current = true
-      setHermesConnectOpen(true)
-    } else if (initialPlatform === 'antigravity') {
-      autoStartedRef.current = true
-      login.start('antigravity')
-    } else if (initialPlatform === 'gemini-web') {
-      autoStartedRef.current = true
-      login.start('gemini-web')
-    } else if (initialPlatform === 'cue') {
-      autoStartedRef.current = true
-      login.start('cue')
-    } else if (initialPlatform === 'ds-bot') {
-      autoStartedRef.current = true
-      setDsBotConnectOpen(true)
-    } else if (initialPlatform === 'orca') {
-      autoStartedRef.current = true
-      setOrcaConnectOpen(true)
-    } else if (isAcpPlatform(initialPlatform)) {
-      autoStartedRef.current = true
-      setAcpConnectFor(initialPlatform)
-    } else if (adapterRegistry.has(initialPlatform)) {
-      // Any other platform (meta-muse, dot, hark, future adapters) opens its
-      // own login flow, so no platform depends on a hard-coded branch here.
-      autoStartedRef.current = true
-      login.start(initialPlatform)
-    }
+    autoStartedRef.current = true
+    handlePickPlatform(initialPlatform)
   }, [open, initialPlatform, isCurrentWizard, liveGrokAccounts.length])
 
   // Grok Bot: 1 account = many server-side Bots. As soon as sign-in completes,
@@ -194,34 +186,6 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
     onClose()
   }
 
-  const handlePickPlatform = (platformId: PlatformId) => {
-    if (platformId === 'grok' && liveGrokAccounts.length > 0) {
-      setGrokAccountChoiceOpen(true)
-      return
-    }
-    if (platformId === 'gemini') {
-      setGeminiOpen(true)
-      return
-    }
-    if (platformId === 'hermes') {
-      setHermesConnectOpen(true)
-      return
-    }
-    if (platformId === 'ds-bot') {
-      setDsBotConnectOpen(true)
-      return
-    }
-    if (platformId === 'orca') {
-      setOrcaConnectOpen(true)
-      return
-    }
-    if (isAcpPlatform(platformId)) {
-      setAcpConnectFor(platformId)
-      return
-    }
-    login.start(platformId)
-  }
-
   const finish = (platformId: PlatformId, name: string, avatar: string | undefined) => {
     if (!isCurrentWizard()) return
     login.keep()
@@ -232,7 +196,7 @@ function AddBotFlow({ open, wizardId }: { open: boolean; wizardId: number }) {
         (b) => b.platformId === 'cue' && b.accountIds.includes(login.accountId)
       )
       if (existingCueBot) {
-        if (name.trim()) store.renameBot(existingCueBot.id, name)
+        if (name.trim()) store.renameBot(existingCueBot.id, name, { lock: false })
         if (avatar) store.setBotAvatar(existingCueBot.id, avatar)
         selectBot(existingCueBot.id)
         onClose()
@@ -870,8 +834,7 @@ export function LoginWaiting({
   const actionRef = useRef<HTMLButtonElement>(null)
   const importInstructionsId = useId()
   const t = useT()
-  const locale = usePrefsStore((s) => s.locale)
-  const tr = (zh: string, en: string) => (locale === 'en' ? en : zh)
+  const tr = desktopPair
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [rawInput, setRawInput] = useState('')
@@ -1022,6 +985,25 @@ export function LoginWaiting({
     }
   }
 
+  const quickImportTodayCredential = async () => {
+    if (!accountId || !window.electron?.today?.importCredentials || busy) return
+    setBusy(true)
+    setErr('')
+    try {
+      const status = await window.electron.today.importCredentials({ accountId })
+      if (!status?.signedIn) {
+        setErr(t(status?.detail || 'No Today credential found (sign in to the Today desktop app first)'))
+        return
+      }
+      onImported?.()
+      await window.electron.today.cancelLogin?.(accountId).catch(() => undefined)
+    } catch (e) {
+      setErr(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const quickImportGeminiWebRaw = async () => {
     if (!accountId || !rawInput.trim() || busy) return
     setBusy(true)
@@ -1099,6 +1081,12 @@ export function LoginWaiting({
           <Button variant="secondary" disabled={busy} onClick={() => void openPlatformInSystemBrowser()}>
             <ExternalLink className="size-3.5" />
             {t('Open in system browser')}
+          </Button>
+        )}
+
+        {platformId === 'today' && accountId && (
+          <Button variant="secondary" disabled={busy} onClick={() => void quickImportTodayCredential()}>
+            {desktopCopy('导入 Today 凭据', 'Import Today credential')}
           </Button>
         )}
 
@@ -1295,8 +1283,7 @@ function NameStep({
   const inputRef = useRef<HTMLInputElement>(null)
   const finalName = name.trim() || defaultName
   const t = useT()
-  const locale = usePrefsStore((s) => s.locale)
-  const tr = (zh: string, en: string) => (locale === 'en' ? en : zh)
+  const tr = desktopPair
   const isDuplicateName = takenNames.some(
     (existing) => existing.trim().toLowerCase() === finalName.toLowerCase()
   )

@@ -237,6 +237,44 @@ describe('createShardedRoomStorage', () => {
     expect(store.map.size).toBe(0)
   })
 
+  it('sweeps pre-existing crash-orphaned room shards once after rehydrate without touching manifest-referenced shards', () => {
+    const store = makeStorage()
+    const writer = createShardedRoomStorage({ name: KEY, backing: () => store, debounceMs: 0 })
+    writer.storage.setItem(KEY, { state: makeState(), version: 0 })
+
+    // Simulate a crash between Phase 1 (dirty shard write) and manifest commit / Phase 2 pruning.
+    store.setItem(roomShardKey(KEY, 'crash-new-room'), JSON.stringify([post('orphan-1')]))
+    store.setItem(`${KEY}:room:%E0%A4%A`, JSON.stringify([post('malformed-key')]))
+    store.setItem('unrelated:key', 'keep')
+    const envelope = JSON.parse(store.getItem(KEY)!) as { roomShards: Record<string, number> }
+    // A manifest-referenced shard whose payload is temporarily unreadable must survive the sweep.
+    envelope.roomShards['corrupt-live'] = 2
+    store.setItem(KEY, JSON.stringify(envelope))
+    store.setItem(roomShardKey(KEY, 'corrupt-live'), '{not-json')
+    store.ops.length = 0
+
+    const reader = createShardedRoomStorage({ name: KEY, backing: () => store, debounceMs: 0 })
+    const restored = readState(reader)!
+    expect(restored.state.rooms.find((r) => r.id === 'room-a')?.messages).toHaveLength(2)
+    expect(store.map.has(roomShardKey(KEY, 'crash-new-room'))).toBe(false)
+    expect(store.map.has(`${KEY}:room:%E0%A4%A`)).toBe(false)
+    expect(store.map.has(roomShardKey(KEY, 'room-a'))).toBe(true)
+    expect(store.map.has(roomShardKey(KEY, 'room/"b"'))).toBe(true)
+    expect(store.map.has(roomShardKey(KEY, 'corrupt-live'))).toBe(true)
+    expect(store.getItem('unrelated:key')).toBe('keep')
+    expect(store.ops).toEqual([
+      { op: 'remove', key: roomShardKey(KEY, 'crash-new-room') },
+      { op: 'remove', key: `${KEY}:room:%E0%A4%A` }
+    ])
+
+    // A metadata-only flush after rehydrate does not repeat the global orphan sweep.
+    store.ops.length = 0
+    const renamed = restored.state.rooms.map((r) => (r.id === 'room-a' ? { ...r, title: 'Renamed' } : r))
+    reader.rebindRestored(restored.state.rooms, restored.version)
+    reader.storage.setItem(KEY, { state: { rooms: renamed }, version: 0 })
+    expect(store.ops).toEqual([{ op: 'set', key: KEY }])
+  })
+
   it('compacts an oversized room shard while keeping other rooms intact', () => {
     const store = makeStorage(Infinity, 30_000)
     const persistence = createShardedRoomStorage({ name: KEY, backing: () => store, debounceMs: 0 })
@@ -252,6 +290,55 @@ describe('createShardedRoomStorage', () => {
     const compacted = restored.find((r) => r.id === 'room-a')!.messages
     expect(compacted.length).toBeLessThanOrEqual(200)
     expect(compacted.at(-1)?.text).toMatch(/^\[Message body omitted/)
+  })
+
+  it('rebases member.cursor and memory.coveredCount when shard compaction front-trims messages', () => {
+    const store = makeStorage(Infinity, 90_000)
+    const persistence = createShardedRoomStorage({ name: KEY, backing: () => store, debounceMs: 0 })
+    const messages = Array.from({ length: 260 }, (_, i) => post(`m_${i}`, `Turn ${i} ${'x'.repeat(300)}`))
+    const target = room('room-trim', messages, {
+      members: [
+        { botId: 'bot-behind', accountId: 'a1', platform: 'hermes', name: 'Behind', sessionId: 's1', cursor: 250 },
+        { botId: 'bot-unseen', accountId: 'a2', platform: 'hermes', name: 'Unseen', sessionId: 's2', cursor: 230 },
+        { botId: 'bot-new', accountId: 'a3', platform: 'hermes', name: 'New', cursor: 0 }
+      ],
+      memory: { version: 1, coveredCount: 260, foldedCount: 260, digest: [], decisions: [], artifacts: [], updatedAt: 1 }
+    })
+    persistence.storage.setItem(KEY, { state: { rooms: [target] }, version: 0 })
+
+    const restored = readState(persistence)!.state.rooms[0]!
+    expect(restored.messages.length).toBe(200)
+    expect(restored.messages[0]?.id).toBe('m_60')
+    const [behind, unseen, fresh] = restored.members
+    expect(behind?.cursor).toBe(190)
+    expect(unseen?.cursor).toBe(170)
+    expect(fresh?.cursor).toBe(0)
+    expect(restored.memory?.coveredCount).toBe(200)
+  })
+
+  it('repairs un-rebased cursors and coveredCount when hydrating legacy already-trimmed shards', () => {
+    const store = makeStorage()
+    const shard = Array.from({ length: 20 }, (_, i) => post(`tail_${i}`, `Retained ${i}`))
+    store.setItem(roomShardKey(KEY, 'legacy-trimmed'), JSON.stringify(shard))
+    store.setItem(KEY, JSON.stringify({
+      state: {
+        rooms: [{
+          ...room('legacy-trimmed', []),
+          members: [
+            { botId: 'b-over', accountId: 'a1', platform: 'hermes', name: 'Over', sessionId: 's1', cursor: 45 },
+            { botId: 'b-mid', accountId: 'a2', platform: 'hermes', name: 'Mid', sessionId: 's2', cursor: 32 }
+          ],
+          memory: { version: 1, coveredCount: 45, foldedCount: 45, digest: [], decisions: [], artifacts: [], updatedAt: 1 }
+        }]
+      },
+      roomShards: { 'legacy-trimmed': 20 },
+      version: 0
+    }))
+    const persistence = createShardedRoomStorage({ name: KEY, backing: () => store, debounceMs: 0 })
+    const restored = readState(persistence)!.state.rooms[0]!
+    expect(restored.members[0]?.cursor).toBe(20)
+    expect(restored.members[1]?.cursor).toBe(7)
+    expect(restored.memory?.coveredCount).toBe(20)
   })
 
   it('compacts across all room shards under origin-wide quota pressure and reports errors only if nothing fits', () => {

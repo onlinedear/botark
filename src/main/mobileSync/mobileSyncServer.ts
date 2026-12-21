@@ -17,6 +17,7 @@ import { WebSocketServer, WebSocket } from 'ws'
 import {
   applyMobileSnapshotPatch,
   buildPairingUri,
+  MOBILE_SYNC_DECISIONS_CAPABILITY,
   MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY,
   MOBILE_SYNC_ACP_PLATFORM_CAPABILITY,
   MOBILE_SYNC_OPENCLAW_PLATFORM_CAPABILITY,
@@ -24,10 +25,17 @@ import {
   MOBILE_SYNC_SNAPSHOT_PATCH_CAPABILITY,
   ACP_MOBILE_PLATFORM_IDS,
   hiddenMobilePlatforms,
+  serverCapabilitiesForMobileClient,
+  stripDecisionsFromApprovalList,
+  stripDecisionsFromMobileSnapshot,
+  stripDecisionsFromMobileSnapshotPatch,
   stripPlatformsFromMobileSnapshot,
+  validateMobileDecisionDecideInput,
   validateMobileRoomCreateInput,
   type DirectHermesCredential,
   type MobileBridgeLiveEvent,
+  type MobileDecisionDecideCommand,
+  type MobileDecisionDecideResult,
   type MobilePlatformCaps,
   type MobilePlatformId,
   type MobileRelayCommand,
@@ -36,6 +44,7 @@ import {
   type MobileRoomSendCommand,
   type MobileSendCommand,
   type MobileSendResult,
+  type MobileSyncedDecision,
   type MobileSyncStateView,
   type MobileWorkspaceSnapshot,
   type MobileWorkspaceSnapshotPatch,
@@ -61,13 +70,23 @@ export const SEND_RETRY_TTL_MS = 2 * 60 * 1000
 const SEND_ACK_TIMEOUT_MS = 5_000
 const MAX_SEND_RECORDS = 512
 const MAX_ROOM_CREATE_RECORDS = 256
+const MAX_DECISION_RECORDS = 256
+const RESOLVED_DECISION_TTL_MS = 10 * 60 * 1000
 const MAX_WS_BUFFERED_BYTES = 16 * 1024 * 1024
 const HEARTBEAT_INTERVAL_MS = 15_000
 const WS_HEARTBEAT_PAYLOAD = 'botark'
 
+/** Lazily UTF-8 encoded once per distinct outbound frame and shared across fan-out sockets. */
+interface OutboundFrame {
+  text: string
+  bytes?: Buffer
+}
+
 interface ClientSocket {
   deviceId: string
   awaitingPong: boolean
+  /** Consecutive heartbeat intervals without a pong (mobile sleep/background tolerance). */
+  missedPongs: number
   ready: boolean
   supportsSnapshotPatch: boolean
   /**
@@ -83,6 +102,8 @@ interface ClientSocket {
   supportsOpenClawPlatform: boolean
   /** Advertised `room-create-v1`: receives desktop server capabilities in snapshots. */
   supportsRoomCreate: boolean
+  /** Advertised `decisions-v1`: receives unified decisions and enriched approval option metadata. */
+  supportsDecisions: boolean
 }
 
 /** Platform capabilities read from an advertised capability set. */
@@ -125,6 +146,13 @@ interface PendingRoomCreate {
   expiresAt: number
 }
 
+interface PendingDecision {
+  fingerprint: string
+  result?: MobileDecisionDecideResult
+  waiters: Set<(result: MobileDecisionDecideResult) => void>
+  expiresAt: number
+}
+
 interface StoredDeviceRecord {
   deviceId: string
   deviceName: string
@@ -148,6 +176,7 @@ export interface MobileSyncServerOptions {
   onSendMessage?: (command: MobileSendCommand) => Promise<MobileSendResult>
   onSendRoomMessage?: (command: MobileRoomSendCommand) => Promise<MobileSendResult>
   onCreateRoom?: (command: MobileRoomCreateCommand) => Promise<MobileRoomCreateResult>
+  onDecideDecision?: (command: MobileDecisionDecideCommand) => Promise<MobileDecisionDecideResult>
   sendAckTimeoutMs?: number
   heartbeatIntervalMs?: number
   refreshSnapshot?: () => Promise<void>
@@ -174,6 +203,13 @@ export const MOBILE_ROOM_CREATE_UNCONFIRMED = {
   status: 503,
   code: 'unavailable',
   message: 'Desktop did not confirm room creation'
+} as const
+
+export const MOBILE_DECISION_DECIDE_UNCONFIRMED = {
+  ok: false,
+  status: 503,
+  code: 'unavailable',
+  message: 'Desktop did not confirm the decision'
 } as const
 
 /**
@@ -283,7 +319,9 @@ export class MobileSyncServer {
   private pairExpiresAtMs: number | null = null
   private includeDirectCredentials = true
   private latestSnapshot: MobileWorkspaceSnapshot
-  /** Filtered views of `latestSnapshot` per capability combination, keyed by its identity. */
+  private botPlatformsRef: MobileWorkspaceSnapshot['bots'] | undefined
+  private readonly botPlatformById = new Map<string, MobilePlatformId>()
+  /** Cached filtered views of `latestSnapshot`, keyed by platform capabilities and decisions support. */
   private readonly filteredSnapshotCache = new Map<
     string,
     { source: MobileWorkspaceSnapshot; filtered: MobileWorkspaceSnapshot }
@@ -291,10 +329,18 @@ export class MobileSyncServer {
   private syncEpoch: string | undefined
   private syncRevision = 0
   private readonly snapshotJson = new MobileSnapshotJsonEncoder()
+  private readonly legacySnapshotJson = new MobileSnapshotJsonEncoder()
   private readonly devices = new Map<string, StoredDeviceRecord>()
   private readonly sockets = new Map<WebSocket, ClientSocket>()
   private readonly sends = new Map<string, PendingSend>()
   private readonly roomCreates = new Map<string, PendingRoomCreate>()
+  private readonly decisionRequests = new Map<string, PendingDecision>()
+  private readonly inFlightDecisions = new Map<
+    string,
+    { optionId: string; promise: Promise<MobileDecisionDecideResult> }
+  >()
+  private readonly resolvedDecisions = new Map<string, { optionId: string; expiresAt: number }>()
+  private readonly knownDecisionIds = new Map<string, number>()
   private readonly options: MobileSyncServerOptions
   private readonly hostLabel: string
   private readonly appVersion: string
@@ -474,7 +520,8 @@ export class MobileSyncServer {
             supportsOrcaPlatform: caps.has(MOBILE_SYNC_ORCA_PLATFORM_CAPABILITY),
             supportsAcpPlatform: caps.has(MOBILE_SYNC_ACP_PLATFORM_CAPABILITY),
             supportsOpenClawPlatform: caps.has(MOBILE_SYNC_OPENCLAW_PLATFORM_CAPABILITY),
-            supportsRoomCreate: caps.has(MOBILE_SYNC_ROOM_CREATE_CAPABILITY)
+            supportsRoomCreate: caps.has(MOBILE_SYNC_ROOM_CREATE_CAPABILITY),
+            supportsDecisions: caps.has(MOBILE_SYNC_DECISIONS_CAPABILITY)
           })
         })
       } catch {
@@ -512,13 +559,32 @@ export class MobileSyncServer {
     this.server = srv
     this.wss = wss
     this.heartbeat = setInterval(() => {
-      for (const [ws, client] of this.sockets) {
-        if (client.awaitingPong || ws.bufferedAmount >= MAX_WS_BUFFERED_BYTES) {
-          this.dropSocket(ws)
-        } else if (ws.readyState === WebSocket.OPEN) {
-          client.awaitingPong = true
-          ws.ping(WS_HEARTBEAT_PAYLOAD, undefined, (error) => { if (error) this.dropSocket(ws) })
+      // Keep advertised hosts fresh when Wi-Fi/Tailscale addresses change.
+      try {
+        const nextHosts = discoverReachableLanHosts()
+        if (nextHosts.join(',') !== this.hosts.join(',')) {
+          this.hosts = nextHosts
+          this.emitState()
         }
+      } catch {
+        /* ignore */
+      }
+      for (const [ws, client] of this.sockets) {
+        if (ws.bufferedAmount >= MAX_WS_BUFFERED_BYTES) {
+          this.dropSocket(ws)
+          continue
+        }
+        if (ws.readyState !== WebSocket.OPEN) continue
+        if (client.awaitingPong) {
+          client.missedPongs += 1
+          // Phones commonly sleep/background for >15s; only drop after 6 missed intervals (~90s).
+          if (client.missedPongs >= 6) {
+            this.dropSocket(ws)
+            continue
+          }
+        }
+        client.awaitingPong = true
+        ws.ping(WS_HEARTBEAT_PAYLOAD, undefined, (error) => { if (error) this.dropSocket(ws) })
       }
     }, this.options.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS)
     this.heartbeat.unref()
@@ -599,6 +665,13 @@ export class MobileSyncServer {
     publish = true,
     sync?: { epoch?: string; revision?: number }
   ): void {
+    const nextDecisions = snapshot.decisions?.map((decision) => {
+      const resolved = this.resolvedDecisions.get(decision.id)
+      if (resolved && resolved.expiresAt > Date.now() && decision.status === 'pending') {
+        return { ...decision, status: 'resolved' as const, resolvedOptionId: resolved.optionId }
+      }
+      return decision
+    })
     this.latestSnapshot = {
       version: 1,
       updatedAtMs: Date.now(),
@@ -609,10 +682,12 @@ export class MobileSyncServer {
       accounts: snapshot.accounts,
       messages: snapshot.messages,
       approvals: snapshot.approvals,
-      ...(snapshot.rooms !== undefined ? { rooms: snapshot.rooms } : {})
+      ...(snapshot.rooms !== undefined ? { rooms: snapshot.rooms } : {}),
+      ...(nextDecisions !== undefined ? { decisions: nextDecisions } : {})
     }
     this.syncEpoch = sync?.epoch
     this.syncRevision = sync?.revision ?? this.syncRevision + 1
+    this.rememberKnownDecisions()
     if (publish) this.broadcastSnapshot()
   }
 
@@ -633,59 +708,327 @@ export class MobileSyncServer {
       return
     }
     const applied = applyMobileSnapshotPatch(this.latestSnapshot, patch)
+    const decisions = applied.decisions?.map((decision) => {
+      const resolved = this.resolvedDecisions.get(decision.id)
+      if (resolved && resolved.expiresAt > Date.now() && decision.status === 'pending') {
+        return { ...decision, status: 'resolved' as const, resolvedOptionId: resolved.optionId }
+      }
+      return decision
+    })
     this.latestSnapshot = {
       ...applied,
       hostName: this.hostLabel,
-      updatedAtMs: Date.now()
+      updatedAtMs: Date.now(),
+      ...(decisions !== undefined ? { decisions } : {})
     }
     this.syncRevision = patch.revision
-    this.broadcastSnapshot(patch)
+    this.rememberKnownDecisions()
+    this.broadcastSnapshot(decisions !== undefined && patch.decisions ? { ...patch, decisions } : patch)
+  }
+
+  private rememberKnownDecisions(): void {
+    const now = Date.now()
+    const expiresAt = now + RESOLVED_DECISION_TTL_MS
+    for (const [id, exp] of this.knownDecisionIds) {
+      if (exp <= now) this.knownDecisionIds.delete(id)
+    }
+    for (const decision of this.latestSnapshot.decisions ?? []) {
+      this.knownDecisionIds.set(decision.id, expiresAt)
+    }
+    for (const [accountId, list] of Object.entries(this.latestSnapshot.approvals)) {
+      const platformId = this.latestSnapshot.accounts[accountId]?.platformId ?? 'meta-muse'
+      for (const approval of list) {
+        this.knownDecisionIds.set(`approval:${platformId}:${accountId}:${approval.id}`, expiresAt)
+        this.knownDecisionIds.set(`${platformId}:${accountId}:${approval.id}`, expiresAt)
+        this.knownDecisionIds.set(`hermes:${accountId}:${approval.id}`, expiresAt)
+        this.knownDecisionIds.set(`muse-sentinel:${accountId}:${approval.id}`, expiresAt)
+      }
+    }
+    if (this.knownDecisionIds.size > MAX_DECISION_RECORDS * 2) {
+      const excess = this.knownDecisionIds.size - MAX_DECISION_RECORDS * 2
+      let removed = 0
+      for (const id of this.knownDecisionIds.keys()) {
+        this.knownDecisionIds.delete(id)
+        if (++removed >= excess) break
+      }
+    }
+  }
+
+  private rememberResolvedDecision(decisionId: string, optionId: string): void {
+    const now = Date.now()
+    this.resolvedDecisions.set(decisionId, { optionId, expiresAt: now + RESOLVED_DECISION_TTL_MS })
+    if (!this.latestSnapshot.decisions) return
+    let changed = false
+    const decisions = this.latestSnapshot.decisions.map((decision) => {
+      if (decision.id !== decisionId || decision.status === 'resolved') return decision
+      changed = true
+      return { ...decision, status: 'resolved' as const, resolvedOptionId: optionId }
+    })
+    if (changed) {
+      this.latestSnapshot = { ...this.latestSnapshot, decisions }
+      this.broadcastLiveEvent({ type: 'decisions', decisions })
+    }
+  }
+
+  private evaluateDecisionRequest(
+    decisionId: string,
+    optionId: string,
+    fallback?: { accountId?: string; approvalId?: string }
+  ): MobileDecisionDecideResult | { ok: true; pending: MobileSyncedDecision } {
+    const now = Date.now()
+    for (const [id, entry] of this.resolvedDecisions) {
+      if (entry.expiresAt <= now) this.resolvedDecisions.delete(id)
+    }
+    const remembered = this.resolvedDecisions.get(decisionId)
+    if (remembered) {
+      return remembered.optionId === optionId
+        ? { ok: true, decisionId, optionId, status: 'resolved', alreadyResolved: true }
+        : { ok: false, status: 409, code: 'already_resolved', message: 'Decision was already resolved with another option' }
+    }
+
+    let decision = (this.latestSnapshot.decisions ?? []).find((item) => item.id === decisionId)
+    if (!decision && fallback?.accountId && fallback.approvalId) {
+      const approval = this.latestSnapshot.approvals[fallback.accountId]?.find((a) => a.id === fallback.approvalId)
+      if (approval) {
+        const platformId = this.latestSnapshot.accounts[fallback.accountId]?.platformId ?? 'meta-muse'
+        const rawOptions =
+          approval.decisionOptionDetails?.map((o, index) => ({
+            id: `${o.kind}${o.scope ? `:${o.scope}` : ''}` || `option_${index}`,
+            label: o.label ?? o.kind,
+            decision: o.kind
+          })) ??
+          approval.decisionOptions?.map((kind) => ({ id: kind, label: kind, decision: kind })) ??
+          [
+            { id: 'allow_once', label: 'Allow once', decision: 'allow_once' },
+            { id: 'allow_session', label: 'Allow for this task', decision: 'allow_session' },
+            { id: 'allow_always', label: 'Always allow', decision: 'allow_always' },
+            { id: 'deny', label: 'Deny', decision: 'deny' }
+          ]
+        decision = {
+          id: decisionId,
+          source: platformId === 'hermes' ? 'hermes' : 'muse-sentinel',
+          accountId: fallback.accountId,
+          platformId,
+          approvalId: approval.id,
+          title: approval.title,
+          createdAt: approval.createdAt ?? now,
+          ...(approval.expiresAt !== undefined ? { expiresAt: approval.expiresAt } : {}),
+          status: /^(?:timed_out|expired)$/i.test(approval.status)
+            ? 'expired'
+            : /^(?:approved|allowed|denied|rejected|cancelled|canceled|resolved|decided)$/i.test(approval.status)
+              ? 'resolved'
+              : 'pending',
+          options: rawOptions
+        }
+      }
+    }
+
+    if (!decision) {
+      if (this.knownDecisionIds.has(decisionId)) {
+        return { ok: false, status: 409, code: 'already_resolved', message: 'Decision is no longer pending' }
+      }
+      return { ok: false, status: 404, code: 'unknown_decision', message: 'Decision not found on the desktop' }
+    }
+    if (decision.status === 'expired' || (typeof decision.expiresAt === 'number' && decision.expiresAt <= now)) {
+      return { ok: false, status: 410, code: 'decision_expired', message: 'This decision has expired' }
+    }
+    if (decision.status === 'resolved') {
+      return decision.resolvedOptionId === optionId
+        ? { ok: true, decisionId, optionId, status: 'resolved', alreadyResolved: true }
+        : { ok: false, status: 409, code: 'already_resolved', message: 'Decision was already resolved' }
+    }
+    if (!decision.options.some((option) => option.id === optionId)) {
+      return { ok: false, status: 400, code: 'invalid_option', message: 'Option is not valid for this decision' }
+    }
+    return { ok: true, pending: decision }
+  }
+
+  private async decideDecision(
+    deviceId: string,
+    decisionId: string,
+    rawBody: unknown,
+    fallback?: { accountId?: string; approvalId?: string }
+  ): Promise<MobileDecisionDecideResult> {
+    const parsed = validateMobileDecisionDecideInput(rawBody)
+    if (!parsed.ok) {
+      return { ok: false, status: 400, code: parsed.code, message: parsed.message }
+    }
+    const { optionId, clientRequestId } = parsed
+    const now = Date.now()
+    for (const [id, entry] of this.decisionRequests) {
+      if (entry.expiresAt <= now) this.decisionRequests.delete(id)
+    }
+    const fingerprint = sha256Hex(JSON.stringify([decisionId, optionId]))
+    const key = clientRequestId ? JSON.stringify([deviceId, clientRequestId]) : undefined
+    if (key) {
+      const previous = this.decisionRequests.get(key)
+      if (previous) {
+        return previous.fingerprint === fingerprint
+          ? this.waitForDecisionAcknowledgment(previous)
+          : { ok: false, status: 409, code: 'duplicate_request', message: 'Request ID is already in use' }
+      }
+    }
+
+    const evaluated = this.evaluateDecisionRequest(decisionId, optionId, fallback)
+    if (!('pending' in evaluated)) return evaluated
+    const dispatch = this.options.onDecideDecision
+    if (!dispatch) {
+      return { ok: false, status: 503, code: 'unavailable', message: 'Desktop is unavailable' }
+    }
+    const pendingDecision = evaluated.pending
+    const command: MobileDecisionDecideCommand = {
+      deviceId,
+      decisionId,
+      accountId: pendingDecision.accountId || fallback?.accountId || '',
+      ...(pendingDecision.approvalId ?? fallback?.approvalId
+        ? { approvalId: pendingDecision.approvalId ?? fallback?.approvalId }
+        : {}),
+      ...(pendingDecision.platformId ? { platformId: pendingDecision.platformId } : {}),
+      optionId,
+      ...(clientRequestId !== undefined ? { clientRequestId } : {})
+    }
+
+    const settleKeyedEntry = (entry: PendingDecision, entryKey: string, result: MobileDecisionDecideResult) => {
+      if (result.ok || result === MOBILE_DECISION_DECIDE_UNCONFIRMED || result.status === 409 || result.status === 410) {
+        entry.result = result
+        entry.expiresAt = Date.now() + SEND_RETRY_TTL_MS
+      } else {
+        this.decisionRequests.delete(entryKey)
+      }
+      for (const waiter of entry.waiters) waiter(result)
+    }
+
+    const ensureKeyedEntry = (entryKey: string): PendingDecision => {
+      const existing = this.decisionRequests.get(entryKey)
+      if (existing) return existing
+      if (this.decisionRequests.size >= MAX_DECISION_RECORDS) {
+        const oldest = this.decisionRequests.keys().next().value
+        if (oldest !== undefined) this.decisionRequests.delete(oldest)
+      }
+      const created: PendingDecision = { fingerprint, waiters: new Set(), expiresAt: Infinity }
+      this.decisionRequests.set(entryKey, created)
+      return created
+    }
+
+    // Per-decision lock across devices and requestIds: coalesce same-option submissions
+    // onto the active dispatch, and reject conflicting options immediately with 409.
+    const inFlight = this.inFlightDecisions.get(decisionId)
+    if (inFlight) {
+      if (inFlight.optionId !== optionId) {
+        return {
+          ok: false,
+          status: 409,
+          code: 'already_resolved',
+          message: 'Decision is already being resolved with another option'
+        }
+      }
+      if (!key) return inFlight.promise
+      const entry = ensureKeyedEntry(key)
+      if (entry.result || entry.waiters.size > 0) return this.waitForDecisionAcknowledgment(entry)
+      void inFlight.promise.then((result) => settleKeyedEntry(entry, key, result))
+      return this.waitForDecisionAcknowledgment(entry)
+    }
+
+    const startDispatch = (): Promise<MobileDecisionDecideResult> => {
+      const promise = Promise.resolve()
+        .then(() => dispatch(command))
+        .catch((): MobileDecisionDecideResult => MOBILE_DECISION_DECIDE_UNCONFIRMED)
+        .then((result) => {
+          if (result.ok) this.rememberResolvedDecision(decisionId, optionId)
+          return result
+        })
+      this.inFlightDecisions.set(decisionId, { optionId, promise })
+      const cleanup = () => {
+        if (this.inFlightDecisions.get(decisionId)?.promise === promise) {
+          this.inFlightDecisions.delete(decisionId)
+        }
+      }
+      void promise.then(cleanup, cleanup)
+      return promise
+    }
+
+    if (!key) {
+      return startDispatch()
+    }
+
+    const entry = ensureKeyedEntry(key)
+    void startDispatch().then((result) => settleKeyedEntry(entry, key, result))
+    return this.waitForDecisionAcknowledgment(entry)
+  }
+
+  private waitForDecisionAcknowledgment(entry: PendingDecision): Promise<MobileDecisionDecideResult> {
+    if (entry.result) return Promise.resolve(entry.result)
+    return new Promise((resolve) => {
+      const finish = (result: MobileDecisionDecideResult) => {
+        clearTimeout(timer)
+        entry.waiters.delete(finish)
+        resolve(result)
+      }
+      const timer = setTimeout(
+        () => finish(MOBILE_DECISION_DECIDE_UNCONFIRMED), this.options.sendAckTimeoutMs ?? SEND_ACK_TIMEOUT_MS
+      )
+      entry.waiters.add(finish)
+    })
+  }
+
+  private filterSnapshotForClient(
+    source: MobileWorkspaceSnapshot,
+    caps: MobilePlatformCaps,
+    supportsDecisions: boolean
+  ): MobileWorkspaceSnapshot {
+    const hidden = hiddenMobilePlatforms(caps)
+    if (hidden.size === 0 && supportsDecisions) return source
+    const kind = `${clientPlatformKind(caps)}:${supportsDecisions ? 'decisions' : 'legacy'}`
+    const cached = this.filteredSnapshotCache.get(kind)
+    if (cached?.source === source) return cached.filtered
+    let filtered = stripPlatformsFromMobileSnapshot(source, hidden)
+    if (!supportsDecisions) filtered = stripDecisionsFromMobileSnapshot(filtered)
+    this.filteredSnapshotCache.set(kind, { source, filtered })
+    return filtered
   }
 
   /**
-   * Snapshot as a client may see it: Orca stripped unless it advertised
-   * `orca-platform-v1`, Kiro CLI / Claude Code unless it advertised `acp-platform-v1`.
+   * Snapshot as a client may see it: Orca stripped unless it advertised `orca-platform-v1`,
+   * Kiro CLI / Claude Code unless `acp-platform-v1`, OpenClaw unless `openclaw-platform-v1`,
+   * and decisions unless `decisions-v1`.
    */
-  private snapshotForClient(caps: MobilePlatformCaps): MobileWorkspaceSnapshot {
-    if (caps.supportsOrcaPlatform && caps.supportsAcpPlatform && caps.supportsOpenClawPlatform) return this.latestSnapshot
-    const key = clientPlatformKind(caps)
-    const cached = this.filteredSnapshotCache.get(key)
-    if (cached?.source === this.latestSnapshot) return cached.filtered
-    const filtered = stripPlatformsFromMobileSnapshot(this.latestSnapshot, hiddenMobilePlatforms(caps))
-    this.filteredSnapshotCache.set(key, { source: this.latestSnapshot, filtered })
-    return filtered
+  private snapshotForClient(caps: MobilePlatformCaps, supportsDecisions = false): MobileWorkspaceSnapshot {
+    return this.filterSnapshotForClient(this.latestSnapshot, caps, supportsDecisions)
   }
 
   /** Full-snapshot frame for one client (revision only for patch-capable clients, as before). */
   private encodeSnapshotForClient(client: ClientSocket): string {
-    return this.snapshotJson.encodeSnapshotEvent(
-      this.snapshotForClient(client),
+    const encoder = client.supportsDecisions ? this.snapshotJson : this.legacySnapshotJson
+    return encoder.encodeSnapshotEvent(
+      this.snapshotForClient(client, client.supportsDecisions),
       client.supportsSnapshotPatch ? this.syncRevision : undefined,
-      client.supportsRoomCreate ? [MOBILE_SYNC_ROOM_CREATE_CAPABILITY] : undefined
+      serverCapabilitiesForMobileClient(client)
     )
   }
 
   private broadcastSnapshot(patch?: MobileWorkspaceSnapshotPatch): void {
-    const encodedByClientKind = new Map<string, string>()
+    const encodedByClientKind = new Map<string, OutboundFrame>()
     for (const [ws, client] of this.sockets) {
       if (!client.ready) continue
       // Clients missing a platform capability always get a full filtered
       // snapshot: a patch could reintroduce bots/accounts/messages of a
       // platform their closed enum cannot decode.
       if (client.supportsSnapshotPatch && this.patchSafeFor(client) && patch) {
-        let patchEncoded = encodedByClientKind.get('patch')
+        const kind = client.supportsDecisions ? 'patch:decisions' : 'patch:legacy'
+        let patchEncoded = encodedByClientKind.get(kind)
         if (patchEncoded === undefined) {
-          patchEncoded = JSON.stringify({ type: 'snapshot_patch', patch })
-          encodedByClientKind.set('patch', patchEncoded)
+          const outgoing = client.supportsDecisions ? patch : stripDecisionsFromMobileSnapshotPatch(patch)
+          patchEncoded = { text: JSON.stringify({ type: 'snapshot_patch', patch: outgoing }) }
+          encodedByClientKind.set(kind, patchEncoded)
         }
         this.sendWs(ws, patchEncoded)
       } else {
         const kind = `${clientPlatformKind(client)}:${
           client.supportsSnapshotPatch ? 'versioned' : 'plain'
-        }:${client.supportsRoomCreate ? 'room-create' : 'base'}`
+        }:${client.supportsRoomCreate ? 'room-create' : 'base'}:${client.supportsDecisions ? 'decisions' : 'no-decisions'}`
         let encoded = encodedByClientKind.get(kind)
         if (encoded === undefined) {
-          encoded = this.encodeSnapshotForClient(client)
+          encoded = { text: this.encodeSnapshotForClient(client) }
           encodedByClientKind.set(kind, encoded)
         }
         this.sendWs(ws, encoded)
@@ -695,9 +1038,9 @@ export class MobileSyncServer {
 
   /**
    * Whether a snapshot patch is safe for this client. Orca keeps its original
-   * strict rule (no patches without `orca-platform-v1`). Kiro CLI / Claude Code
-   * only block patches while the workspace actually holds ACP entries, so phones
-   * that predate `acp-platform-v1` keep receiving patches in workspaces without them.
+   * strict rule (no patches without `orca-platform-v1`). Kiro CLI / Claude Code and
+   * OpenClaw only block patches while the workspace actually holds their entries, so
+   * phones that predate those capabilities keep receiving patches in workspaces without them.
    */
   private patchSafeFor(client: ClientSocket): boolean {
     if (!client.supportsOrcaPlatform) return false
@@ -713,78 +1056,139 @@ export class MobileSyncServer {
     const snapshot = this.latestSnapshot
     const cached = this.presenceCache.get(cacheKey)
     if (cached?.source === snapshot) return cached.present
-    const acp = new Set<MobilePlatformId>(ids)
+    const wanted = new Set<MobilePlatformId>(ids)
     const present =
-      snapshot.bots.some((bot) => acp.has(bot.platformId)) ||
-      Object.values(snapshot.accounts).some((account) => acp.has(account.platformId)) ||
+      snapshot.bots.some((bot) => wanted.has(bot.platformId)) ||
+      Object.values(snapshot.accounts).some((account) => wanted.has(account.platformId)) ||
       (snapshot.rooms ?? []).some((room) =>
-        room.members.some((member) => member.platformId !== undefined && acp.has(member.platformId))
+        room.members.some((member) => member.platformId !== undefined && wanted.has(member.platformId))
       )
     this.presenceCache.set(cacheKey, { source: snapshot, present })
     return present
   }
 
-  /** Platforms of the bots/accounts a live event belongs to, per the latest snapshot. */
-  private liveEventPlatforms(event: MobileBridgeLiveEvent): Set<MobilePlatformId> {
-    const botIds: string[] = []
-    const accountIds: string[] = []
+  private botPlatform(botId: string | undefined): MobilePlatformId | undefined {
+    if (!botId) return undefined
+    const bots = this.latestSnapshot.bots
+    if (this.botPlatformsRef !== bots) {
+      this.botPlatformById.clear()
+      for (const bot of bots) {
+        if (!this.botPlatformById.has(bot.id)) this.botPlatformById.set(bot.id, bot.platformId)
+      }
+      this.botPlatformsRef = bots
+    }
+    return this.botPlatformById.get(botId)
+  }
+
+  private accountPlatform(accountId: string | undefined): MobilePlatformId | undefined {
+    return accountId ? this.latestSnapshot.accounts[accountId]?.platformId : undefined
+  }
+
+  /** Whether a decision belongs to a hidden platform (by its account, its bot, or its own platform). */
+  private isHiddenDecision(decision: MobileSyncedDecision, hidden: ReadonlySet<MobilePlatformId>): boolean {
+    const account = this.accountPlatform(decision.accountId)
+    if (account && hidden.has(account)) return true
+    const bot = this.botPlatform(decision.botId)
+    if (bot && hidden.has(bot)) return true
+    return decision.source !== 'internal' && hidden.has(decision.platformId)
+  }
+
+  /** True when a live event belongs to a bot/account of a platform hidden from this client. */
+  private isHiddenLiveEvent(event: MobileBridgeLiveEvent, hidden: ReadonlySet<MobilePlatformId>): boolean {
+    if (hidden.size === 0) return false
+    const bot = (id: string | undefined) => {
+      const platformId = this.botPlatform(id)
+      return platformId !== undefined && hidden.has(platformId)
+    }
+    const account = (id: string | undefined) => {
+      const platformId = this.accountPlatform(id)
+      return platformId !== undefined && hidden.has(platformId)
+    }
     switch (event.type) {
       case 'message_delta':
-        botIds.push(event.botId)
-        accountIds.push(event.accountId)
-        break
+        return bot(event.botId) || account(event.accountId)
       case 'message':
-        botIds.push(event.botId, event.message.botId)
-        accountIds.push(event.message.accountId)
-        break
+        return bot(event.botId) || bot(event.message.botId) || account(event.message.accountId)
       case 'typing':
-        botIds.push(event.botId)
-        break
+        return bot(event.botId)
       case 'status':
       case 'approvals':
-        accountIds.push(event.accountId)
-        break
+        return account(event.accountId)
+      case 'decisions':
+        // Withhold a batch only when every decision is hidden; mixed batches are filtered per client.
+        if (event.decisions.length === 0) return false
+        return event.decisions.every((decision) => {
+          if (decision.source === 'internal' && !decision.accountId && !decision.botId) return false
+          return this.isHiddenDecision(decision, hidden)
+        })
       case 'snapshot':
       case 'snapshot_patch':
-        break
+        return false
     }
-    const platforms = new Set<MobilePlatformId>()
-    for (const botId of botIds) {
-      const platformId = this.latestSnapshot.bots.find((bot) => bot.id === botId)?.platformId
-      if (platformId) platforms.add(platformId)
-    }
-    for (const accountId of accountIds) {
-      const platformId = this.latestSnapshot.accounts[accountId]?.platformId
-      if (platformId) platforms.add(platformId)
-    }
-    return platforms
+    return false
+  }
+
+  private filterLiveDecisions(
+    decisions: readonly MobileSyncedDecision[],
+    hidden: ReadonlySet<MobilePlatformId>
+  ): MobileSyncedDecision[] {
+    if (hidden.size === 0) return decisions as MobileSyncedDecision[]
+    return decisions.filter((decision) => !this.isHiddenDecision(decision, hidden))
   }
 
   broadcastLiveEvent(event: MobileBridgeLiveEvent): void {
-    const encodedByKind = new Map<string, string>()
-    const eventPlatforms = this.liveEventPlatforms(event)
+    const encodedByKind = new Map<string, OutboundFrame>()
     for (const [ws, client] of this.sockets) {
       if (!client.ready) continue
+      if (event.type === 'decisions' && !client.supportsDecisions) continue
       if (event.type === 'snapshot_patch') {
         // Same rule as broadcastSnapshot: no patch without every capability.
         if (!client.supportsSnapshotPatch || !this.patchSafeFor(client)) continue
-      } else if (eventPlatforms.size > 0) {
-        const hidden = hiddenMobilePlatforms(client)
-        if ([...eventPlatforms].some((platformId) => hidden.has(platformId))) continue
+      } else if (this.isHiddenLiveEvent(event, hiddenMobilePlatforms(client))) {
+        continue
       }
       if (event.type === 'snapshot') {
         const kind = `${clientPlatformKind(client)}:${
           client.supportsRoomCreate ? 'room-create' : 'base'
-        }`
+        }:${client.supportsDecisions ? 'decisions' : 'no-decisions'}`
         let encoded = encodedByKind.get(kind)
         if (encoded === undefined) {
-          encoded = JSON.stringify({
-            ...event,
-            snapshot: stripPlatformsFromMobileSnapshot(event.snapshot, hiddenMobilePlatforms(client)),
-            ...(client.supportsRoomCreate
-              ? { capabilities: [MOBILE_SYNC_ROOM_CREATE_CAPABILITY] }
-              : {})
-          })
+          const capabilities = serverCapabilitiesForMobileClient(client)
+          encoded = {
+            text: JSON.stringify({
+              ...event,
+              snapshot: this.filterSnapshotForClient(event.snapshot, client, client.supportsDecisions),
+              ...(capabilities ? { capabilities } : {})
+            })
+          }
+          encodedByKind.set(kind, encoded)
+        }
+        this.sendWs(ws, encoded)
+        continue
+      }
+      if (event.type === 'snapshot_patch' && !client.supportsDecisions) {
+        let encoded = encodedByKind.get('patch:legacy')
+        if (encoded === undefined) {
+          encoded = { text: JSON.stringify({ ...event, patch: stripDecisionsFromMobileSnapshotPatch(event.patch) }) }
+          encodedByKind.set('patch:legacy', encoded)
+        }
+        this.sendWs(ws, encoded)
+        continue
+      }
+      if (event.type === 'approvals' && !client.supportsDecisions) {
+        let encoded = encodedByKind.get('approvals:legacy')
+        if (encoded === undefined) {
+          encoded = { text: JSON.stringify({ ...event, pending: stripDecisionsFromApprovalList(event.pending) }) }
+          encodedByKind.set('approvals:legacy', encoded)
+        }
+        this.sendWs(ws, encoded)
+        continue
+      }
+      if (event.type === 'decisions') {
+        const kind = `decisions:${clientPlatformKind(client)}`
+        let encoded = encodedByKind.get(kind)
+        if (encoded === undefined) {
+          encoded = { text: JSON.stringify({ ...event, decisions: this.filterLiveDecisions(event.decisions, hiddenMobilePlatforms(client)) }) }
           encodedByKind.set(kind, encoded)
         }
         this.sendWs(ws, encoded)
@@ -792,7 +1196,7 @@ export class MobileSyncServer {
       }
       let encoded = encodedByKind.get('event')
       if (encoded === undefined) {
-        encoded = JSON.stringify(event)
+        encoded = { text: JSON.stringify(event) }
         encodedByKind.set('event', encoded)
       }
       this.sendWs(ws, encoded)
@@ -808,31 +1212,40 @@ export class MobileSyncServer {
       supportsAcpPlatform?: boolean
       supportsOpenClawPlatform?: boolean
       supportsRoomCreate?: boolean
+      supportsDecisions?: boolean
     } = {}
   ): Promise<void> {
     const client: ClientSocket = {
       deviceId,
       ready: false,
       awaitingPong: false,
+      missedPongs: 0,
       supportsSnapshotPatch: Boolean(capabilities.supportsSnapshotPatch),
       supportsOrcaPlatform: Boolean(capabilities.supportsOrcaPlatform),
       supportsAcpPlatform: Boolean(capabilities.supportsAcpPlatform),
       supportsOpenClawPlatform: Boolean(capabilities.supportsOpenClawPlatform),
-      supportsRoomCreate: Boolean(capabilities.supportsRoomCreate)
+      supportsRoomCreate: Boolean(capabilities.supportsRoomCreate),
+      supportsDecisions: Boolean(capabilities.supportsDecisions)
     }
     ws.on('error', () => this.dropSocket(ws))
     ws.on('close', () => {
       if (this.sockets.delete(ws)) this.emitState()
     })
     ws.on('pong', (payload) => {
-      if (payload.toString() === WS_HEARTBEAT_PAYLOAD) client.awaitingPong = false
+      if (payload.toString() === WS_HEARTBEAT_PAYLOAD) {
+        client.awaitingPong = false
+        client.missedPongs = 0
+      }
     })
     ws.on('message', (raw) => {
       if (!this.sockets.has(ws)) return
+      // Any inbound traffic proves the phone is alive (some clients answer app-level ping only).
+      client.awaitingPong = false
+      client.missedPongs = 0
       try {
         const msg = JSON.parse(String(raw)) as { type?: string; capabilities?: unknown }
         if (msg?.type === 'ping') {
-          this.sendWs(ws, JSON.stringify({ type: 'pong', ts: Date.now() }))
+          this.sendWs(ws, { text: JSON.stringify({ type: 'pong', ts: Date.now() }) })
         } else if (msg?.type === 'hello' && Array.isArray(msg.capabilities)) {
           // Capability upgrade after connect: resend a full snapshot in the
           // newly negotiated form (with Orca and/or a patch revision).
@@ -872,14 +1285,29 @@ export class MobileSyncServer {
             client.supportsRoomCreate = true
             upgraded = true
           }
+          if (
+            msg.capabilities.includes(MOBILE_SYNC_DECISIONS_CAPABILITY) &&
+            !client.supportsDecisions
+          ) {
+            client.supportsDecisions = true
+            upgraded = true
+          }
           if (upgraded && client.ready) {
-            this.sendWs(ws, this.encodeSnapshotForClient(client))
+            this.sendWs(ws, { text: this.encodeSnapshotForClient(client) })
           }
         }
       } catch {
         /* ignore malformed client ping */
       }
     })
+    // TCP keepalive so a vanished mobile NAT entry is detected even without app traffic.
+    try {
+      const rawSocket = (ws as unknown as { _socket?: import('node:net').Socket })._socket
+      rawSocket?.setKeepAlive(true, 20_000)
+      rawSocket?.setNoDelay?.(true)
+    } catch {
+      /* ignore */
+    }
     this.sockets.set(ws, client)
     try {
       const device = this.devices.get(deviceId)
@@ -891,7 +1319,7 @@ export class MobileSyncServer {
       await this.options.refreshSnapshot?.()
       if (this.sockets.get(ws) !== client) return
       client.ready = true
-      this.sendWs(ws, this.encodeSnapshotForClient(client))
+      this.sendWs(ws, { text: this.encodeSnapshotForClient(client) })
     } catch {
       this.dropSocket(ws)
     }
@@ -903,17 +1331,18 @@ export class MobileSyncServer {
     if (removed) this.emitState()
   }
 
-  private sendWs(ws: WebSocket, encoded: string): void {
+  private sendWs(ws: WebSocket, frame: OutboundFrame): void {
     if (ws.readyState !== WebSocket.OPEN) return
+    const bytes = (frame.bytes ??= Buffer.from(frame.text, 'utf8'))
     // A snapshot can include large inline files. Allow one large frame while
     // the write queue is empty and enforce the cap on subsequent queued data.
     const queued = ws.bufferedAmount
-    if (queued > 0 && queued + Buffer.byteLength(encoded) >= MAX_WS_BUFFERED_BYTES) {
+    if (queued > 0 && queued + bytes.byteLength >= MAX_WS_BUFFERED_BYTES) {
       this.dropSocket(ws)
       return
     }
     try {
-      ws.send(encoded, (error) => { if (error) this.dropSocket(ws) })
+      ws.send(bytes, { binary: false }, (error) => { if (error) this.dropSocket(ws) })
     } catch {
       this.dropSocket(ws)
     }
@@ -985,13 +1414,17 @@ export class MobileSyncServer {
       }
 
       if (method === 'GET' && pathname === '/api/mobile/v1/ping') {
+        const pingCaps = parseCapabilities(searchParams.get('caps'))
         sendJson(res, 200, {
           ok: true,
           app: 'botark',
           version: this.appVersion,
           hostName: this.hostLabel,
           fp: this.pairKey ? fingerprintFromKey(this.pairKey) : '',
-          capabilities: [MOBILE_SYNC_ROOM_CREATE_CAPABILITY]
+          capabilities: [
+            MOBILE_SYNC_ROOM_CREATE_CAPABILITY,
+            ...(pingCaps.has(MOBILE_SYNC_DECISIONS_CAPABILITY) ? [MOBILE_SYNC_DECISIONS_CAPABILITY] : [])
+          ]
         })
         return
       }
@@ -1061,16 +1494,21 @@ export class MobileSyncServer {
             if (typeof cap === 'string') pairCaps.add(cap.trim())
           }
         }
+        const serverCaps = serverCapabilitiesForMobileClient({
+          supportsRoomCreate: pairCaps.has(MOBILE_SYNC_ROOM_CREATE_CAPABILITY),
+          supportsDecisions: pairCaps.has(MOBILE_SYNC_DECISIONS_CAPABILITY)
+        })
         sendJson(res, 200, {
           ok: true,
           deviceId,
           deviceToken,
           hostName: this.hostLabel,
           fp,
-          snapshot: this.snapshotForClient(platformCapsFrom(pairCaps)),
-          ...(pairCaps.has(MOBILE_SYNC_ROOM_CREATE_CAPABILITY)
-            ? { capabilities: [MOBILE_SYNC_ROOM_CREATE_CAPABILITY] }
-            : {}),
+          snapshot: this.snapshotForClient(
+            platformCapsFrom(pairCaps),
+            pairCaps.has(MOBILE_SYNC_DECISIONS_CAPABILITY)
+          ),
+          ...(serverCaps ? { capabilities: serverCaps } : {}),
           ...(directCredentialsEnc ? { directCredentialsEnc } : {})
         })
         return
@@ -1088,12 +1526,17 @@ export class MobileSyncServer {
           // Orca only for `?caps=orca-platform-v1`; no caps (older builds)
           // is the safe filtered default.
           const caps = parseCapabilities(searchParams.get('caps'))
+          const serverCaps = serverCapabilitiesForMobileClient({
+            supportsRoomCreate: caps.has(MOBILE_SYNC_ROOM_CREATE_CAPABILITY),
+            supportsDecisions: caps.has(MOBILE_SYNC_DECISIONS_CAPABILITY)
+          })
           sendJson(res, 200, {
             ok: true,
-            snapshot: this.snapshotForClient(platformCapsFrom(caps)),
-            ...(caps.has(MOBILE_SYNC_ROOM_CREATE_CAPABILITY)
-              ? { capabilities: [MOBILE_SYNC_ROOM_CREATE_CAPABILITY] }
-              : {})
+            snapshot: this.snapshotForClient(
+              platformCapsFrom(caps),
+              caps.has(MOBILE_SYNC_DECISIONS_CAPABILITY)
+            ),
+            ...(serverCaps ? { capabilities: serverCaps } : {})
           })
         } else {
           sendJson(res, 401, { ok: false, message: '设备未授权或已被电脑端移除' })
@@ -1284,6 +1727,29 @@ export class MobileSyncServer {
         return
       }
 
+      const decisionMatch = /^\/api\/mobile\/v1\/decisions\/([^/]+)\/decide$/.exec(pathname)
+      if (method === 'POST' && decisionMatch) {
+        const decisionId = decodeURIComponent(decisionMatch[1]!)
+        const body = await readJsonBody(req)
+        if (!this.devices.has(device.deviceId) || !this.server) {
+          sendJson(res, 401, { ok: false, code: 'unavailable', message: '设备未授权或已被电脑端移除' })
+          return
+        }
+        const result = await this.decideDecision(device.deviceId, decisionId, body)
+        if (!result.ok) {
+          sendJson(res, result.status, { ok: false, code: result.code, message: result.message })
+        } else {
+          sendJson(res, 200, {
+            ok: true,
+            decisionId: result.decisionId,
+            optionId: result.optionId,
+            status: result.status,
+            ...(result.alreadyResolved ? { alreadyResolved: true } : {})
+          })
+        }
+        return
+      }
+
       const approvalMatch = /^\/api\/mobile\/v1\/approvals\/([^/]+)\/([^/]+)$/.exec(pathname)
       if (method === 'POST' && approvalMatch) {
         const accountId = decodeURIComponent(approvalMatch[1]!)
@@ -1291,6 +1757,29 @@ export class MobileSyncServer {
         const body = await readJsonBody(req)
         if (!this.devices.has(device.deviceId) || !this.server) {
           sendJson(res, 401, { ok: false, message: '设备未授权或已被电脑端移除' })
+          return
+        }
+        if (body['optionId'] !== undefined) {
+          const account = this.latestSnapshot.accounts[accountId]
+          const fallbackId = `approval:${account?.platformId ?? 'meta-muse'}:${accountId}:${approvalId}`
+          const matched = (this.latestSnapshot.decisions ?? []).find(
+            (d) => d.accountId === accountId && (d.approvalId === approvalId || d.id === approvalId || d.id === fallbackId)
+          )
+          const result = await this.decideDecision(device.deviceId, matched?.id ?? fallbackId, body, {
+            accountId,
+            approvalId
+          })
+          if (!result.ok) {
+            sendJson(res, result.status, { ok: false, code: result.code, message: result.message })
+          } else {
+            sendJson(res, 200, {
+              ok: true,
+              decisionId: result.decisionId,
+              optionId: result.optionId,
+              status: result.status,
+              ...(result.alreadyResolved ? { alreadyResolved: true } : {})
+            })
+          }
           return
         }
         const platformId = String(body['platformId'] ?? 'meta-muse') as MobileRelayCommand & {
@@ -1304,12 +1793,17 @@ export class MobileSyncServer {
           | 'allow_always'
           | 'deny'
           | 'deny_always'
+        const scope = typeof body['scope'] === 'string' && body['scope'].trim() ? body['scope'].trim() : undefined
+        const rawUrl = typeof body['opensUrl'] === 'string' ? body['opensUrl'].trim() : ''
+        const opensUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : undefined
         this.options.onCommand?.({
           kind: 'decideApproval',
           accountId,
           platformId,
           approvalId,
-          decision
+          decision,
+          ...(scope ? { scope } : {}),
+          ...(opensUrl ? { opensUrl } : {})
         })
         sendJson(res, 200, { ok: true })
         return

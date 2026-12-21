@@ -35,6 +35,8 @@ export interface MemoryItem {
 export interface Bot {
   id: string
   name: string
+  /** True once the user renamed this bot; platform roster sync must not rename it back. */
+  nameLocked?: boolean
   emoji: string
   /** Optional photo (data URL); replaces the animated bot character. */
   avatar?: string
@@ -59,12 +61,15 @@ export interface Bot {
   unread: number
   /** Local-only: shown in the sidebar Pinned row. */
   pinned?: boolean
+  /** Platform-side group chat / room (e.g. Grok room, DS Bot room); listed under Group chats instead of Workspace. */
+  isGroup?: boolean
 }
 
 export type MessageRole = 'user' | 'bot'
 /** `no-reply`: the platform accepted the message but no answer was seen. */
 /** `accepted`: the platform took the message and the reply is still coming. */
-export type MessageDelivery = 'sending' | 'accepted' | 'sent' | 'failed' | 'no-reply'
+/** `superseded`: a newer message replaced this pending turn; not a send failure. */
+export type MessageDelivery = 'sending' | 'accepted' | 'sent' | 'failed' | 'no-reply' | 'superseded'
 
 export interface ChatToolCall {
   id: string

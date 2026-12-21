@@ -1,4 +1,4 @@
-import { desktopCopy, desktopNotice, useDesktopLocale } from '@/lib/desktopCopy'
+import { desktopCopy, desktopNotice, desktopPair, useDesktopLocale } from '@/lib/desktopCopy'
 import { dsBotServer } from '@shared/dsBotMcp'
 import { createMutex } from '@shared/proxyPool'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -22,6 +22,7 @@ import type {
   McpConfigScope,
   McpServerConfigInput,
   McpTransportType,
+  WorkspaceApprovalView,
   WorkspaceRequest,
   WorkspaceServerView,
   WorkspaceView
@@ -135,7 +136,7 @@ export function McpSettingsSection({
   onUpdated
 }: McpSettingsSectionProps = {}) {
   const locale = usePrefsStore((s) => s.locale)
-  const L = (zh: string, en: string) => (locale === 'en' ? en : zh)
+  const L = desktopPair
 
   const roomLabels = useRooms(useShallow((s) => Object.fromEntries(s.rooms.map(({ id, title }) => [id, title]))))
   const [selection, setSelection] = useState(() => ({ scope: initialScope, revision: 0 }))
@@ -152,7 +153,7 @@ export function McpSettingsSection({
   const scopeOptions = useMemo(
     () => [
       { value: '__global__', label: L('全局默认 (__global__)', 'Global (__global__)') },
-      ...Object.entries(roomLabels).map(([value, title]) => ({ value, label: L(`群聊 · ${title}`, `Room · ${title}`) }))
+      ...Object.entries(roomLabels).map(([value, title]) => ({ value, label: L('群聊 · {0}', 'Room · {0}', [title]) }))
     ],
     [roomLabels, locale]
   )
@@ -186,8 +187,7 @@ function McpScopeSettings({
   onUpdated?: (view: WorkspaceView) => void
 }) {
   useDesktopLocale()
-  const locale = usePrefsStore((s) => s.locale)
-  const L = (zh: string, en: string) => (locale === 'en' ? en : zh)
+  const L = desktopPair
   const requestId = useRef(0)
   const pending = useRef(false)
   const onUpdatedRef = useRef(onUpdated)
@@ -423,8 +423,8 @@ function McpScopeSettings({
       const running = next.servers.some((item) => item.name === cleanName && ownerFor(item) === server.targetScope && item.running)
       setHint(
         running
-          ? L(`已保存并启动 MCP 服务「${cleanName}」`, `Saved & started "${cleanName}"`)
-          : L(`已保存 MCP 服务「${cleanName}」`, `Saved "${cleanName}"`)
+          ? L('已保存并启动 MCP 服务「{0}」', 'Saved & started "{0}"', [cleanName])
+          : L('已保存 MCP 服务「{0}」', 'Saved "{0}"', [cleanName])
       )
     }, setFormError)
   }
@@ -439,12 +439,29 @@ function McpScopeSettings({
     await runManage({ op: 'importJson', rawJson, targetScope: scopeType, autoStart: pasteAutoStart }, (next) => {
       setPasteOpen(false)
       setRawJson('')
-      setHint(L(`已导入 ${next.importedCount ?? 0} 个 MCP 服务`, `Imported ${next.importedCount ?? 0} MCP server(s)`))
+      setHint(L('已导入 {0} 个 MCP 服务', 'Imported {0} MCP server(s)', [next.importedCount ?? 0]))
     }, setPasteError)
   }
 
   const servers = view?.servers ?? []
   const runningCount = servers.filter((s) => s.running).length
+  const rememberedApprovals = view?.rememberedApprovals ?? []
+  const describeApproval = (approval: WorkspaceApprovalView): string => {
+    if (approval.kind === 'start') {
+      return L('启动服务 · {0} ({1})', 'Start server · {0} ({1})', [
+        approval.serverName ?? '',
+        approval.ownerScope === 'global' ? L('全局', 'Global') : L('作用域', 'Scoped')
+      ])
+    }
+    if (approval.kind === 'mcp') {
+      return L('调用工具 · {0} → {1}{2}', 'Run tool · {0} → {1}{2}', [
+        approval.serverName ?? '',
+        approval.tool ?? '',
+        approval.recipient ? ` · ${approval.recipient}` : ''
+      ])
+    }
+    return L('访问文件 · {0} {1}', 'File access · {0} {1}', [approval.tool ?? '', approval.path ?? ''])
+  }
   const externalTools = useMemo(
     () => (view?.tools ?? []).filter((t) => t.name.includes('__')),
     [view?.tools]
@@ -549,7 +566,7 @@ function McpScopeSettings({
               void runManage({ op: 'import', targetScope: scope === '__global__' ? 'global' : 'scope' }, (next) => {
                 if (next.canceled) return
                 const count = next.importedCount ?? 0
-                if (count > 0) setHint(L(`已从文件导入 ${count} 个 MCP 服务`, `Imported ${count} MCP server(s)`))
+                if (count > 0) setHint(L('已从文件导入 {0} 个 MCP 服务', 'Imported {0} MCP server(s)', [count]))
                 else setError(L('未发现可导入的 MCP 服务配置', 'No importable MCP servers found'))
               })
             }
@@ -580,7 +597,7 @@ function McpScopeSettings({
               onClick={() =>
                 void runManage({ op: 'bind' }, (next) => {
                   if (!next.canceled && next.directory) {
-                    setHint(L(`已绑定目录：${next.directory}`, `Bound directory: ${next.directory}`))
+                    setHint(L('已绑定目录：{0}', 'Bound directory: {0}', [next.directory]))
                   }
                 })
               }
@@ -614,6 +631,48 @@ function McpScopeSettings({
             {L('一键探测并就绪', 'Detect & Ready')}
           </Button>
         </div>
+      </div>
+
+      {/* Remembered approvals */}
+      <div className="rounded-2xl border border-line bg-surface p-4 shadow-soft">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="text-[13px] font-semibold text-ink">
+              {L('已记住的授权', 'Remembered approvals')}
+            </div>
+            <p className="mt-0.5 text-[12px] text-ink-muted">
+              {L(
+                '仅在完全相同的服务配置、工具与参数、收件人或文件路径下跳过确认。',
+                'Skips confirmation only for the exact server config, tool and arguments, recipient, or file path.'
+              )}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy || loading || rememberedApprovals.length === 0}
+            onClick={() =>
+              void runManage({ op: 'clearApprovals' }, () =>
+                setHint(L('已清除当前作用域记住的授权', 'Reset remembered approvals for this scope'))
+              )
+            }
+          >
+            {L('重置本作用域授权', 'Reset for this scope')}
+          </Button>
+        </div>
+        {rememberedApprovals.length === 0 ? (
+          <p className="mt-2 text-[12px] text-ink-muted">
+            {L('当前作用域没有记住的授权。', 'No remembered approvals in this scope.')}
+          </p>
+        ) : (
+          <ul className="mt-2 flex flex-col gap-1">
+            {rememberedApprovals.map((approval) => (
+              <li key={approval.id} className="truncate font-mono text-[11.5px] text-ink-secondary" title={describeApproval(approval)}>
+                {describeApproval(approval)}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* Server List Card */}
@@ -690,7 +749,7 @@ function McpScopeSettings({
                       </span>
                       {secretCount > 0 && (
                         <span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] text-ink-muted">
-                          {L(`已加密 ${secretCount} 项密钥`, `${secretCount} encrypted`)}
+                          {L('已加密 {0} 项密钥', '{0} encrypted', [secretCount])}
                         </span>
                       )}
                     </div>
@@ -717,7 +776,7 @@ function McpScopeSettings({
                         onClick={() =>
                           canUseRow(srv) && void runManage(
                             { op: 'restart', server: srv.name, targetScope: ownerFor(srv) },
-                            () => setHint(L(`已重启「${srv.name}」`, `Restarted "${srv.name}"`))
+                            () => setHint(L('已重启「{0}」', 'Restarted "{0}"', [srv.name]))
                           )
                         }
                         className="h-7 px-2"
@@ -744,7 +803,7 @@ function McpScopeSettings({
                             setConfirmDelete(null)
                             void runManage(
                               { op: 'remove', server: srv.name, targetScope: ownerFor(srv) },
-                              () => setHint(L(`已删除「${srv.name}」`, `Removed "${srv.name}"`))
+                              () => setHint(L('已删除「{0}」', 'Removed "{0}"', [srv.name]))
                             )
                           }}
                           className="h-7 px-2 text-[11px]"
@@ -929,7 +988,7 @@ function McpScopeSettings({
                 label={L('环境变量 (每行 KEY=VALUE 或 JSON)', 'Environment Variables (KEY=VALUE per line or JSON)')}
                 hint={
                   editing?.envKeys?.length
-                    ? L(`已加密保存：${editing.envKeys.join(', ')}`, `Saved encrypted: ${editing.envKeys.join(', ')}`)
+                    ? L('已加密保存：{0}', 'Saved encrypted: {0}', [editing.envKeys.join(', ')])
                     : undefined
                 }
               >
@@ -960,7 +1019,7 @@ function McpScopeSettings({
                 label={L('请求头 (每行 Key: Value 或 JSON)', 'Headers (Key: Value per line or JSON)')}
                 hint={
                   editing?.headerKeys?.length
-                    ? L(`已加密保存：${editing.headerKeys.join(', ')}`, `Saved encrypted: ${editing.headerKeys.join(', ')}`)
+                    ? L('已加密保存：{0}', 'Saved encrypted: {0}', [editing.headerKeys.join(', ')])
                     : undefined
                 }
               >

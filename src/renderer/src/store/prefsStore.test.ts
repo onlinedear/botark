@@ -8,10 +8,16 @@ describe('initial display language', () => {
     expect(resolveInitialLocale(['fr-CA', 'ZH_cn', 'en-US'])).toBe('zh')
     expect(resolveInitialLocale(['ja-JP', 'en-US'])).toBe('ja')
     expect(resolveInitialLocale(['fr-FR', 'JA_ja'])).toBe('ja')
+    expect(resolveInitialLocale(['es-ES', 'en-US'])).toBe('es')
+    expect(resolveInitialLocale(['fr-FR', 'ES_es'])).toBe('es')
+    expect(resolveInitialLocale(['ko-KR', 'en-US'])).toBe('ko')
+    expect(resolveInitialLocale(['fr-FR', 'CA_es', 'en-US'])).toBe('ca')
+    expect(resolveInitialLocale(['ko', 'zh-CN'])).toBe('ko')
+    expect(resolveInitialLocale(['fr-FR', 'KO_kr'])).toBe('ko')
   })
 
   it('falls back to English for unsupported or absent preferences', () => {
-    expect(resolveInitialLocale(['ko-KR', 'fr-FR'])).toBe('en')
+    expect(resolveInitialLocale(['fr-FR', 'de-DE'])).toBe('en')
     expect(resolveInitialLocale([])).toBe('en')
   })
 })

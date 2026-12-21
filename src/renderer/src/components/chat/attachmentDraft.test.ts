@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createAttachmentDraft } from './attachmentDraft'
+import { usePrefsStore } from '@/store/prefsStore'
+import { desktopNotice } from '@/lib/desktopCopy'
+import * as attachmentDraftModule from './attachmentDraft'
+
+const { createAttachmentDraft } = attachmentDraftModule
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
 import { createInlineLinkScanner, MarkdownText } from './MarkdownText'
@@ -96,6 +100,201 @@ describe('attachment drafts', () => {
     const draft = createAttachmentDraft(() => undefined)
     await draft.add([new File([bytes], 'chunked.dat')])
     expect(draft.forSend()?.[0]?.dataBase64).toBe(Buffer.from(bytes).toString('base64'))
+  })
+
+  it('marks attachments unsupported without reading file bytes and blocks sending until removed', async () => {
+    const changed = vi.fn()
+    const draft = createAttachmentDraft(changed, () => 'unsupported')
+    const file = new File(['image-bytes'], 'clipboard.png', { type: 'image/png' })
+    const arrayBuffer = vi.spyOn(file, 'arrayBuffer')
+
+    await draft.add([file])
+
+    expect(arrayBuffer).not.toHaveBeenCalled()
+    expect(changed.mock.lastCall![0]).toMatchObject([
+      { status: 'unsupported', reason: 'unsupported', file: { name: 'clipboard.png' } }
+    ])
+    expect(draft.forSend()).toBeNull()
+    draft.remove(changed.mock.lastCall![0][0].file.id)
+    expect(draft.forSend()).toEqual([])
+  })
+
+  it('stores an unsupported reason code and localizes it at render time for the current locale', async () => {
+    const originalLocale = usePrefsStore.getState().locale
+    usePrefsStore.setState({ locale: 'en' })
+    try {
+      const changed = vi.fn()
+      const draft = createAttachmentDraft(changed, () => 'orca')
+      await draft.add([new File(['bytes'], 'doc.pdf', { type: 'application/pdf' })])
+      const entry = changed.mock.lastCall![0][0]
+      expect(entry.status).toBe('unsupported')
+      expect(entry.reason).toBe('orca')
+      expect(entry.error).toBeUndefined()
+
+      const formatReason = (attachmentDraftModule as unknown as Record<string, unknown>).formatUnsupportedAttachmentReason as
+        | ((reason?: string) => string)
+        | undefined
+      expect(typeof formatReason).toBe('function')
+      expect(formatReason!(entry.reason)).toBe('Orca does not support direct attachments yet')
+      usePrefsStore.setState({ locale: 'zh' })
+      expect(formatReason!(entry.reason)).toBe('Orca 暂不支持直接发送附件')
+    } finally {
+      usePrefsStore.setState({ locale: originalLocale })
+    }
+  })
+
+  it('lets an unmounted owner gate late read completions without permanently disabling the controller', async () => {
+    let active = true
+    const changed = vi.fn()
+    const draft = createAttachmentDraft((next) => {
+      if (active) changed(next)
+    })
+    const slow = new File(['a'], 'slow.txt')
+    let finish!: (buf: ArrayBuffer) => void
+    vi.spyOn(slow, 'arrayBuffer').mockReturnValue(new Promise((resolve) => { finish = resolve }))
+
+    const pending = draft.add([slow])
+    expect(changed).toHaveBeenCalledTimes(1)
+    active = false
+    finish(new Uint8Array([97]).buffer)
+    await pending
+    expect(changed).toHaveBeenCalledTimes(1)
+
+    active = true
+    await draft.add([new File(['b'], 'next.txt')])
+    expect(draft.forSend()).toMatchObject([{ name: 'slow.txt', dataBase64: 'YQ==' }, { name: 'next.txt', dataBase64: 'Yg==' }])
+  })
+
+  it('accepts PNG, JPEG, WebP, and GIF images on Gemini Web', async () => {
+    const draft = createAttachmentDraft(() => undefined, undefined, [], () => 'gemini-web')
+    await draft.add([
+      new File(['png'], 'a.png', { type: 'image/png' }),
+      new File(['jpg'], 'b.jpg', { type: 'image/jpeg' }),
+      new File(['webp'], 'c.webp', { type: 'image/webp' }),
+      new File(['gif'], 'd.gif', { type: 'image/gif' })
+    ])
+    expect(draft.forSend()).toMatchObject([
+      { name: 'a.png', mimeType: 'image/png', dataBase64: 'cG5n' },
+      { name: 'b.jpg', mimeType: 'image/jpeg', dataBase64: 'anBn' },
+      { name: 'c.webp', mimeType: 'image/webp', dataBase64: 'd2VicA==' },
+      { name: 'd.gif', mimeType: 'image/gif', dataBase64: 'Z2lm' }
+    ])
+  })
+
+  it('rejects non-image files on Gemini Web without reading bytes and localizes the chip reason', async () => {
+    const originalLocale = usePrefsStore.getState().locale
+    usePrefsStore.setState({ locale: 'en' })
+    try {
+      const changed = vi.fn()
+      const draft = createAttachmentDraft(changed, undefined, [], () => 'gemini-web')
+      const pdf = new File(['%PDF'], 'report.pdf', { type: 'application/pdf' })
+      const txt = new File(['hello'], 'notes.txt', { type: 'text/plain' })
+      const svg = new File(['<svg/>'], 'icon.svg', { type: 'image/svg+xml' })
+      const spies = [pdf, txt, svg].map((f) => vi.spyOn(f, 'arrayBuffer'))
+
+      await draft.add([pdf, txt, svg])
+
+      expect(spies.every((spy) => !spy.mock.calls.length)).toBe(true)
+      const entries = changed.mock.lastCall![0]
+      expect(entries.map((e: { status: string; reason?: string }) => [e.status, e.reason])).toEqual([
+        ['unsupported', 'gemini-web-type'],
+        ['unsupported', 'gemini-web-type'],
+        ['unsupported', 'gemini-web-type']
+      ])
+      expect(draft.forSend()).toBeNull()
+      expect(attachmentDraftModule.formatUnsupportedAttachmentReason('gemini-web-type')).toBe(
+        'Gemini Web supports PNG, JPEG, WebP, and GIF images only'
+      )
+      usePrefsStore.setState({ locale: 'zh' })
+      expect(attachmentDraftModule.formatUnsupportedAttachmentReason('gemini-web-type')).toBe(
+        'Gemini 网页版仅支持 PNG、JPEG、WebP、GIF 图片'
+      )
+    } finally {
+      usePrefsStore.setState({ locale: originalLocale })
+    }
+  })
+
+  it('enforces Gemini Web 20 MB image size limit and 10-image count limit, promoting queued images on removal', async () => {
+    const changed = vi.fn()
+    const draft = createAttachmentDraft(changed, undefined, [], () => 'gemini-web')
+    const huge = new File(['x'], 'huge.png', { type: 'image/png' })
+    vi.spyOn(huge, 'size', 'get').mockReturnValue(20 * 1024 * 1024 + 1)
+    const images = Array.from({ length: 11 }, (_, i) => new File(['img'], `img-${i}.png`, { type: 'image/png' }))
+
+    await draft.add([huge, ...images])
+
+    const entries = changed.mock.lastCall![0]
+    expect(entries[0]).toMatchObject({ status: 'too-large' })
+    expect(entries.slice(1, 11).every((e: { status: string }) => e.status === 'ready')).toBe(true)
+    expect(entries[11]).toMatchObject({ status: 'unsupported', reason: 'gemini-web-count' })
+    expect(draft.forSend()).toBeNull()
+
+    draft.remove(entries[0].file.id)
+    draft.remove(entries[1].file.id)
+    await draft.revalidate()
+    expect(draft.forSend()).toHaveLength(10)
+    expect(draft.forSend()?.at(-1)?.name).toBe('img-10.png')
+  })
+
+  it('revalidates staged attachments when the platform changes while keeping Orca unsupported', async () => {
+    let platform: 'meta-muse' | 'gemini-web' | 'orca' = 'meta-muse'
+    const changed = vi.fn()
+    const draft = createAttachmentDraft(
+      changed,
+      () => (platform === 'orca' ? 'orca' : undefined),
+      [],
+      () => platform
+    )
+    await draft.add([
+      new File(['pdf'], 'spec.pdf', { type: 'application/pdf' }),
+      new File(['png'], 'pic.png', { type: 'image/png' })
+    ])
+    expect(draft.forSend()).toHaveLength(2)
+
+    platform = 'gemini-web'
+    await draft.revalidate()
+    expect(changed.mock.lastCall![0][0]).toMatchObject({ status: 'unsupported', reason: 'gemini-web-type' })
+    expect(draft.forSend()).toBeNull()
+
+    platform = 'orca'
+    await draft.revalidate()
+    expect(changed.mock.lastCall![0].every((e: { status: string; reason?: string }) => e.status === 'unsupported' && e.reason === 'orca')).toBe(true)
+    expect(draft.forSend()).toBeNull()
+  })
+
+  it('marks a non-empty file whose read yields empty base64 as empty without re-reading in a loop', async () => {
+    const changed = vi.fn()
+    const draft = createAttachmentDraft(changed, undefined, [], () => 'gemini-web')
+    const file = new File(['non-empty-metadata'], 'hollow.png', { type: 'image/png' })
+    let reads = 0
+    vi.spyOn(file, 'arrayBuffer').mockImplementation(async () => {
+      reads++
+      if (reads > 1) throw new Error('unexpected re-read after empty read result')
+      return new ArrayBuffer(0)
+    })
+
+    await draft.add([file])
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(reads).toBe(1)
+    expect(changed.mock.lastCall![0]).toMatchObject([{ status: 'empty', file: { name: 'hollow.png' } }])
+    expect(draft.forSend()).toBeNull()
+  })
+
+  it('translates the standalone Gemini Web upload timeout notice in every desktop locale', () => {
+    const originalLocale = usePrefsStore.getState().locale
+    try {
+      const standalone = 'Gemini 网页版图片上传超时，请检查网络或账号代理后重试'
+      for (const locale of ['en', 'ja', 'es', 'ko', 'ca'] as const) {
+        usePrefsStore.setState({ locale })
+        const translated = desktopNotice(standalone)
+        expect(translated).not.toBe(standalone)
+        expect(translated).not.toContain('Gemini 网页版图片上传失败')
+      }
+    } finally {
+      usePrefsStore.setState({ locale: originalLocale })
+    }
   })
 })
 

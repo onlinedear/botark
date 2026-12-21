@@ -12,11 +12,10 @@ import {
   UserMinus,
   UserRoundCheck
 } from 'lucide-react'
-import type { PlatformId } from '@adapters/types'
+import type { ConnectionStatus, PlatformId } from '@adapters/types'
 import { AccountAvatar } from '@/components/ui/Avatar'
 import { InlineEdit } from '@/components/ui/InlineEdit'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
-import { STATUS_LABEL } from '@/components/ui/Status'
 import { cn } from '@/lib/cn'
 import { useBotStore } from '@/store/botStore'
 import type { Bot, BotAccount } from '@/types'
@@ -42,7 +41,17 @@ const LOGIN_CTA_LABEL: Record<PlatformId, string> = {
   orca: 'Configure Orca connection',
   kiro: 'Configure Kiro CLI connection',
   'claude-code': 'Configure Claude Code connection',
-  openclaw: 'Configure OpenClaw gateway connection'
+  openclaw: 'Configure OpenClaw gateway connection',
+  today: 'Sign in with Today'
+}
+
+// Raw English keys translated at render time (ui/Status.tsx's STATUS_LABEL freezes the startup locale).
+const STATUS_TOOLTIP_LABEL: Record<ConnectionStatus, string> = {
+  online: 'Idle',
+  busy: 'Running',
+  attention: 'Action required',
+  offline: 'Offline',
+  error: 'Error'
 }
 
 /**
@@ -100,6 +109,9 @@ export function AccountList({ bot, accounts }: AccountListProps) {
       case 'openclaw':
         useBotStore.getState().setSettingsOpen(true, acpAccountsTab(account.platformId))
         return
+      case 'today':
+        useBotStore.getState().setSettingsOpen(true, 'today-accounts')
+        return
     }
   }
 
@@ -141,7 +153,7 @@ export function AccountList({ bot, accounts }: AccountListProps) {
                 type="button"
                 disabled={!several}
                 onClick={() => setActiveAccount(bot.id, account.id)}
-                title={[account.handle, STATUS_LABEL[account.status]].filter(Boolean).join(' · ')}
+                title={[account.handle, t(STATUS_TOOLTIP_LABEL[account.status] ?? account.status)].filter(Boolean).join(' · ')}
                 className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left disabled:cursor-default"
               >
                 <span className="relative shrink-0">

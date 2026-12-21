@@ -1,4 +1,5 @@
 import { desktopCopy, desktopNotice, useDesktopLocale } from '@/lib/desktopCopy'
+import { roomDisplayTitle } from './roomTitle'
 import { usePromptSlashMenu } from '@/components/chat/PromptSlashMenu'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { getPlatform } from '@adapters/platforms'
@@ -46,7 +47,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger, MENU_SURFACE } from '@/compon
 import { PlatformGlyph } from '@/components/ui/PlatformGlyph'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { cn } from '@/lib/cn'
-import { useT } from '@/lib/i18n'
+import { useLocale, useT } from '@/lib/i18n'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { useBotStore } from '@/store/botStore'
 import {
@@ -58,6 +59,7 @@ import {
   splitMentionSegments,
   stripFinalPrefix,
   supportsCollabRooms,
+  visibleRoomMessages,
   type CollabRoom,
   type RoomMember,
   type RoomMessage,
@@ -102,6 +104,25 @@ const ROOM_SCENARIOS = [
     prompt: '请协商分工、相互评审修订各自的草稿，达成一致后由执笔者输出最终交付版本。'
   }
 ] as const
+
+const ROOM_SCENARIOS_JA: Record<string, { label: string; prompt: string }> = {
+  review: {
+    label: '案の相互レビュー',
+    prompt: '案を相互にレビューし、境界の潜在的な問題点と意見の相違を指摘し、メンバー1人を選んで最終版を統合出力してください。'
+  },
+  research: {
+    label: '共同リサーチ',
+    prompt: '重要な観点を自主的に分担して調査し、各自の結論と根拠を相互検証したうえで、構造化された調査レポートにまとめてください。'
+  },
+  'code-audit': {
+    label: 'コードレビュー',
+    prompt: 'まず明確な技術案を出し、仲間がセキュリティ・境界条件・保守性の観点で突っ込み修正し、最終版を出力してください。'
+  },
+  coauthor: {
+    label: '共同執筆',
+    prompt: '分担を相談し、互いの下書きをレビュー修正し、合意後に執筆担当が最終納品版を出力してください。'
+  }
+}
 
 /* -------------------------------------------------------------------------- */
 /* Create Room Studio (Minimalist Grok Sand Stage)                            */
@@ -719,6 +740,7 @@ const trailingMention = new RegExp(`${mentionStartPattern}([^@＠\\r\\n]*)$`, 'u
 export function RoomView({ id }: { id: string }) {
   useDesktopLocale()
   const t = useT()
+  const locale = useLocale()
   const room = useRooms((s) => s.rooms.find((r) => r.id === id))
   const speaker = useRooms((s) => s.speakers[id])
   const liveReply = useRooms((s) => s.liveReplies[id])
@@ -727,6 +749,7 @@ export function RoomView({ id }: { id: string }) {
   const audience = useRooms((s) => s.externalAudiences[id] ?? s.wecomAudiences[id])
   const wecomLabel = useRooms((s) => s.wecomAudiences[id])?.slice(WECOM_AUTHOR_PREFIX.length)
   const slackAudience = useRooms((s) => s.externalAudiences[id])
+  const visibleMessages = useMemo(() => visibleRoomMessages(room?.messages ?? []), [room?.messages])
 
   const bots = useBotStore((s) => s.bots)
   const infoOpen = useBotStore((s) => s.infoPanelOpen)
@@ -868,6 +891,7 @@ export function RoomView({ id }: { id: string }) {
   }
 
   const speakingMember = speaker ? room.members.find((m) => m.name === speaker) : undefined
+  const speakerReplyVisible = Boolean(speaker && liveReply && liveReply.author === speaker)
   const speakingBot = speakingMember
     ? bots.find((b) => b.id === speakingMember.botId)
     : undefined
@@ -880,7 +904,7 @@ export function RoomView({ id }: { id: string }) {
       {/* Quiet Grok Bot 3-Zone Header */}
       <PaneHeader className="gap-3 pr-3">
         <div className="no-drag flex min-w-0 flex-1 items-center gap-2">
-          {speaker ? (
+          {speaker && !speakerReplyVisible ? (
             <span
               role="status"
               className="hidden min-w-0 truncate text-[12px] shimmer-text sm:inline"
@@ -911,7 +935,7 @@ export function RoomView({ id }: { id: string }) {
           data-capsule
           onClick={toggleInfoPanel}
           aria-expanded={infoOpen}
-          title={`${room.title} · ${room.members.map((m) => m.name).join(' · ')}`}
+          title={`${roomDisplayTitle(room)} · ${room.members.map((m) => m.name).join(' · ')}`}
           className={cn(
             'no-drag group press flex h-10 max-w-[min(420px,50%)] min-w-0 items-center gap-2 rounded-full pr-3.5 pl-2',
             'border-[0.5px] border-line-strong bg-main shadow-float hover:bg-surface'
@@ -924,7 +948,7 @@ export function RoomView({ id }: { id: string }) {
             ringClassName="ring-main"
           />
           <h1 className="min-w-0 truncate text-[14px] leading-[18px] font-medium text-ink">
-            {room.title}
+            {roomDisplayTitle(room)}
           </h1>
           <ChevronRight
             aria-hidden
@@ -971,7 +995,7 @@ export function RoomView({ id }: { id: string }) {
         </div>
       </PaneHeader>
 
-      <TranscriptSearchBar conversationId={id} messages={room.messages} focusMessage={focusRoomMessage} />
+      <TranscriptSearchBar conversationId={id} messages={visibleMessages} focusMessage={focusRoomMessage} />
       <RoomGoalStrip room={room} />
       {error && (
         <div className="mx-auto mt-2 flex max-w-[780px] flex-wrap items-center gap-2 px-4">
@@ -1002,32 +1026,37 @@ export function RoomView({ id }: { id: string }) {
       )}
 
       {/* Main Timeline or Quiet Empty Stage */}
-      {room.messages.length === 0 && !speaker ? (
+      {visibleMessages.length === 0 && !speaker ? (
         <div className="flex min-h-0 flex-1 animate-veil-in flex-col items-center justify-center gap-5 px-8 pb-6 text-center">
           <div className="flex flex-col items-center gap-3">
             <RoomAvatarCluster members={room.members} size="lg" ringClassName="ring-main" />
             <h2 className="text-[17px] leading-6 font-medium tracking-tight text-ink">
-              {room.title}
+              {roomDisplayTitle(room)}
             </h2>
           </div>
 
           <div className="flex max-w-xl flex-wrap justify-center gap-2">
-            {ROOM_SCENARIOS.map((sc) => (
-              <Button
-                key={sc.id}
-                size="sm"
-                onClick={() => {
-                  const lead = room.members[0]?.name
-                  setText(lead ? `@${lead} ${sc.prompt}` : sc.prompt)
-                  requestAnimationFrame(() => {
-                    textareaRef.current?.focus()
-                  })
-                }}
-                className="h-8 text-[13px] font-normal"
-              >
-                {sc.label}
-              </Button>
-            ))}
+            {ROOM_SCENARIOS.map((sc) => {
+              const localized = locale === 'ja' ? ROOM_SCENARIOS_JA[sc.id] : undefined
+              const label = localized?.label ?? sc.label
+              const prompt = localized?.prompt ?? sc.prompt
+              return (
+                <Button
+                  key={sc.id}
+                  size="sm"
+                  onClick={() => {
+                    const lead = room.members[0]?.name
+                    setText(lead ? `@${lead} ${prompt}` : prompt)
+                    requestAnimationFrame(() => {
+                      textareaRef.current?.focus()
+                    })
+                  }}
+                  className="h-8 text-[13px] font-normal"
+                >
+                  {label}
+                </Button>
+              )
+            })}
           </div>
         </div>
       ) : (
@@ -1038,7 +1067,7 @@ export function RoomView({ id }: { id: string }) {
           <div className="flex flex-col gap-5">
             <RoomTranscript
               members={room.members}
-              messages={liveReply ? [...room.messages, liveReply] : room.messages}
+              messages={liveReply ? [...visibleMessages, liveReply] : visibleMessages}
               finalId={room.finalId}
               openQuestionId={speaker ? undefined : openQuestion(room)?.id}
               onAnswer={(answer) => void submitBrief(id, answer)}
@@ -1046,7 +1075,7 @@ export function RoomView({ id }: { id: string }) {
               onExport={exportMessage}
             />
 
-            {speaker && (
+            {speaker && !speakerReplyVisible && (
               <div className="mx-auto flex w-full max-w-[780px] items-center gap-3 animate-veil-in">
                 <BotAvatar
                   emoji={speakingBot?.emoji ?? '🤖'}
@@ -1190,7 +1219,7 @@ export function RoomView({ id }: { id: string }) {
                     ? desktopCopy("当前为手动 @ 模式，输入 @ 成员名点名回复…", "Manual mode: @mention a member to get a reply…")
                     : desktopCopy("发消息，或输入 @ 点名接力…", "Send a message or @mention a member…")
                 }
-                aria-label={desktopCopy("发消息到 {0}", "Message {0}", [(room.title)])}
+                aria-label={desktopCopy("发消息到 {0}", "Message {0}", [(roomDisplayTitle(room))])}
                 className="block max-h-[200px] min-h-8 flex-1 resize-none bg-transparent px-1.5 py-[5px] text-[14px] leading-[22px] text-ink outline-none placeholder:text-ink-muted"
               />
 

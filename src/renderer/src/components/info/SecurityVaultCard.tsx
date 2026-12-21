@@ -1,4 +1,4 @@
-import { desktopNotice, useDesktopLocale } from '@/lib/desktopCopy'
+import { desktopCopy, desktopNotice, useDesktopLocale } from '@/lib/desktopCopy'
 import { useCallback, useEffect, useState } from 'react'
 import {
   CheckCircle2,
@@ -245,17 +245,61 @@ const vaultLabels: Record<string, string> = {
   "mcp-registry": "MCP service key vault",
   "mobile-sync": "iOS paired-device token hash store",
   "secrets-vault": "Memory snapshot and private data vault",
+  "credential-vault": "Unified password vault (encrypted entries)",
+  "credential-bitwarden": "Bitwarden / Vaultwarden connection",
+  "credential-policies": "Password vault access scopes",
+  "credential-audit": "Password vault audit log",
+}
+
+export function keychainEncryptionLabel(
+  status: Pick<SecurityVaultStatus, 'keychainAvailable' | 'cipherSuite'> | null | undefined
+): string {
+  if (!status) return t("Browser preview mode")
+  if (status.keychainAvailable) return t("AES-256-GCM active")
+  if (/basic_text|Secret Service/i.test(status.cipherSuite)) {
+    return desktopCopy(
+      "Linux 密钥环不可用（已拒绝 basic_text 弱加密）",
+      "Linux keyring unavailable (weak encryption refused)"
+    )
+  }
+  return desktopCopy(
+    "系统钥匙串不可用（已拒绝明文保存）",
+    "OS keychain unavailable (plaintext refused)"
+  )
+}
+
+export function codeSigningLabel(
+  status: Pick<SecurityVaultStatus, 'codeSigned' | 'signingAuthority'> | null | undefined,
+  platform?: string
+): string {
+  if (!status?.codeSigned) return t("Local development build")
+  if (status.signingAuthority?.includes('Developer ID') || platform === 'darwin') {
+    return t("Signed with Apple Developer ID")
+  }
+  return t("Packaged desktop build")
+}
+
+export function codeSigningDetail(
+  status: Pick<SecurityVaultStatus, 'codeSigned' | 'signingAuthority'> | null | undefined,
+  platform?: string
+): string {
+  if (status?.signingAuthority) return status.signingAuthority
+  if (platform === 'darwin') return t("Release builds use Hardened Runtime and notarization")
+  return status?.codeSigned ? t("Packaged desktop release build") : t("Local development build")
 }
 
 export function SecurityVaultCenter() {
   useDesktopLocale()
   const tr = useT()
+  const platform = getBridge()?.platform
   const [status, setStatus] = useState<SecurityVaultStatus | null>(null)
   const [loading, setLoading] = useState(false)
   const [hint, setHint] = useState<string>()
+  const [error, setError] = useState<string>()
 
   const refresh = useCallback(async () => {
     setLoading(true)
+    setError(undefined)
     try {
       const next = await fetchSecurityVaultStatus()
       setStatus(next)
@@ -269,8 +313,10 @@ export function SecurityVaultCenter() {
   }, [refresh])
 
   const handleHarden = async () => {
+    if (loading) return
     setLoading(true)
     setHint(undefined)
+    setError(undefined)
     try {
       const res = await hardenSecurityVaultPermissions()
       if (res) {
@@ -280,6 +326,8 @@ export function SecurityVaultCenter() {
             ? tr("Set {n} vault files to owner-only read and write (0600).", { n: res.repaired })
             : tr("All encrypted vault files already have owner-only permissions (0600).")
         )
+      } else {
+        setError(tr("Could not update vault file permissions. Check file access and try again."))
       }
     } finally {
       setLoading(false)
@@ -315,6 +363,11 @@ export function SecurityVaultCenter() {
           {desktopNotice(hint)}
         </div>
       )}
+      {error && (
+        <div role="alert" className="border-b border-line bg-status-error/8 px-4 py-2 text-[12px] text-status-error">
+          {desktopNotice(error)}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-2.5 p-4 sm:grid-cols-3">
         <div className="rounded-xl border border-line bg-canvas p-3">
@@ -326,7 +379,7 @@ export function SecurityVaultCenter() {
                 status?.keychainAvailable ? 'bg-status-online' : 'bg-status-attention'
               )}
             />
-            {status?.keychainAvailable ? tr("AES-256-GCM active") : tr("Browser preview mode")}
+            {keychainEncryptionLabel(status)}
           </p>
           <p className="mt-0.5 truncate text-[11px] text-ink-muted">
             {status?.cipherSuite ?? 'macOS Keychain · Electron safeStorage'}
@@ -353,10 +406,10 @@ export function SecurityVaultCenter() {
                 status?.codeSigned ? 'bg-status-online' : 'bg-ink-muted'
               )}
             />
-            {status?.codeSigned ? tr("Signed with Apple Developer ID") : tr("Local development build")}
+            {codeSigningLabel(status, platform)}
           </p>
           <p className="mt-0.5 truncate text-[11px] text-ink-muted">
-            {status?.signingAuthority ?? tr("Release builds use Hardened Runtime and notarization")}
+            {codeSigningDetail(status, platform)}
           </p>
         </div>
       </div>

@@ -24,6 +24,14 @@ import {
 } from '@shared/ipc'
 import { readJsonFile, writeJsonAtomicAsync } from './jsonFile'
 import { getProxyView, ProxyConfigUnreadableError } from './muse/accountProxy'
+import { nativeDisplayCopy } from './nativeDisplayCopy'
+import {
+  isLinuxBasicTextBackend,
+  isSafeStorageBackendAvailable,
+  isSafeStorageEncryptionAvailable,
+  keychainUnavailableMessage,
+  linuxBasicTextUnavailableMessage
+} from './safeStorageGuard'
 import { partitionForAccount } from './webContentsViewManager'
 
 const VAULT_FILE = 'bothub-vault.json'
@@ -46,14 +54,19 @@ const AUDITED_STORES: ReadonlyArray<{ id: string; label: string; fileName: strin
   { id: 'dot-tokens', label: 'Dot OAuth 凭据保险箱', fileName: 'dot-accounts.json' },
   { id: 'cue-tokens', label: 'Cue 会话凭据保险箱', fileName: 'cue-tokens.json' },
   { id: 'hermes-accounts', label: 'Hermes 网关密钥保险箱', fileName: 'hermes-accounts.json' },
+  { id: 'today-accounts', label: 'Today 凭据保险箱', fileName: 'today-accounts.json' },
   { id: 'dsbot-accounts', label: 'DS Bot 凭据与密钥保险箱', fileName: 'dsbot-accounts.json' },
   { id: 'mcp-registry', label: 'MCP 服务密钥库', fileName: 'mcp-registry.json' },
   { id: 'mobile-sync', label: 'iOS 配对设备令牌哈希库', fileName: 'mobile-sync-devices.json' },
-  { id: 'secrets-vault', label: '记忆快照与私密数据保险箱', fileName: VAULT_FILE }
+  { id: 'secrets-vault', label: '记忆快照与私密数据保险箱', fileName: VAULT_FILE },
+  { id: 'credential-vault', label: '统一密码库（本地加密条目）', fileName: 'botark-credential-vault.json' },
+  { id: 'credential-bitwarden', label: 'Bitwarden / Vaultwarden 连接配置', fileName: 'botark-credential-bitwarden.json' },
+  { id: 'credential-policies', label: '密码库访问范围策略', fileName: 'botark-credential-policies.json' },
+  { id: 'credential-audit', label: '密码库使用审计日志', fileName: 'botark-credential-audit.json' }
 ]
 
 const PLATFORM_SECURITY_SPECS: Record<
-  'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code' | 'openclaw',
+  'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code' | 'openclaw' | 'today',
   { transportProtocol: string; credentialIsolation: string }
 > = {
   'meta-muse': {
@@ -111,6 +124,10 @@ const PLATFORM_SECURITY_SPECS: Record<
   openclaw: {
     transportProtocol: '本机 openclaw acp 子进程（ACP over stdio），桥接 OpenClaw Gateway WebSocket',
     credentialIsolation: '网关令牌/密码以系统钥匙串 SafeStorage 密文存储，仅经环境变量交给子进程（不进命令行参数、不落明文文件）'
+  },
+  today: {
+    transportProtocol: 'Today REST /v1/messages（Bearer 令牌 · 主进程代理转发）',
+    credentialIsolation: 'Today 桌面应用签发的 OAuth 凭据经系统钥匙串保险箱加密保存（仅主进程持有）'
   }
 }
 
@@ -152,39 +169,31 @@ function validatePublicKey(key: string): string {
   return cleanKey
 }
 
-async function isSafeStorageAvailable(): Promise<boolean> {
-  try {
-    return typeof safeStorage.isAsyncEncryptionAvailable === 'function'
-      ? await safeStorage.isAsyncEncryptionAvailable()
-      : Boolean(safeStorage.isEncryptionAvailable?.())
-  } catch {
-    return false
-  }
-}
-
-export async function isVaultEncryptionAvailable(): Promise<boolean> {
-  try {
-    return await isSafeStorageAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text'
-  } catch {
-    return false
-  }
+export function isVaultEncryptionAvailable(): Promise<boolean> {
+  return isSafeStorageEncryptionAvailable(safeStorage)
 }
 
 async function encryptPayload(plaintext: string): Promise<string> {
-  const available = await isVaultEncryptionAvailable()
-  if (!available) {
-    throw new Error('系统钥匙串加密（safeStorage）当前不可用，已拒绝明文落盘')
+  if (isLinuxBasicTextBackend(safeStorage)) {
+    throw new Error(linuxBasicTextUnavailableMessage())
   }
-  if (typeof safeStorage.encryptStringAsync === 'function') {
-    const buf = await safeStorage.encryptStringAsync(plaintext)
-    return buf.toString('base64')
+  if (!(await isVaultEncryptionAvailable())) {
+    throw new Error(keychainUnavailableMessage())
   }
-  return safeStorage.encryptString(plaintext).toString('base64')
+  try {
+    if (typeof safeStorage.encryptStringAsync === 'function') {
+      const buf = await safeStorage.encryptStringAsync(plaintext)
+      return buf.toString('base64')
+    }
+    return safeStorage.encryptString(plaintext).toString('base64')
+  } catch (cause) {
+    throw new Error(keychainUnavailableMessage(), { cause })
+  }
 }
 
 async function decryptPayload(encBase64: string): Promise<string> {
   // Allow recovery of legacy ciphertext from the backend that wrote it.
-  const available = await isSafeStorageAvailable()
+  const available = await isSafeStorageBackendAvailable(safeStorage)
   if (!available) {
     throw new Error('系统钥匙串加密（safeStorage）当前不可用，无法解密保险箱数据')
   }
@@ -272,7 +281,7 @@ export function inspectMacCodeSignature(): Promise<MacSignatureInfo> {
   }
   signaturePromise = new Promise<MacSignatureInfo>((resolve) => {
     const exe = process.execPath
-    const appIdx = exe.indexOf('.app/')
+    const appIdx = exe.lastIndexOf('.app/')
     const bundlePath = appIdx > 0 ? exe.slice(0, appIdx + 4) : exe
     let child: ReturnType<typeof spawn>
     try {
@@ -435,7 +444,15 @@ export async function getSecurityVaultStatus(
     keychainAvailable,
     cipherSuite: keychainAvailable
       ? 'OS Keychain · AES-256-GCM (safeStorage)'
-      : '钥匙串未就绪（拒绝明文落盘）',
+      : isLinuxBasicTextBackend(safeStorage)
+        ? nativeDisplayCopy(
+            'Linux 未启用 Secret Service 密钥环（gnome-keyring / KWallet），拒绝 basic_text 明文等效加密',
+            'Linux Secret Service keyring (gnome-keyring / KWallet) unavailable; refusing plaintext-equivalent basic_text encryption'
+          )
+        : nativeDisplayCopy(
+            '钥匙串未就绪（拒绝明文落盘）',
+            'OS keychain unavailable; unlock your keyring and retry (refused to save secrets in plaintext)'
+          ),
     codeSigned: sig.codeSigned,
     signingAuthority: sig.authority,
     rendererSandbox: {
