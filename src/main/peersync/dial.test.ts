@@ -58,6 +58,14 @@ describe('dial-time DNS and IP verification', () => {
     })
     expect(hosts).toEqual(['10.0.0.8', '100.64.1.2'])
   })
+
+  it('skips IPv6 link-local addresses, which need a zone id to bind or dial', () => {
+    const hosts = discoverPeerSyncHosts({
+      en0: [iface('fe80::107d:fec9:43c3:50d1', false), iface('172.20.9.82', false)],
+      utun0: [iface('fe80::699:62fe:836c:70cf', false)]
+    })
+    expect(hosts).toEqual(['172.20.9.82'])
+  })
 })
 
 function iface(address: string, internal: boolean): NetworkInterfaceInfo {

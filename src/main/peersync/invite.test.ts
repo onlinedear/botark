@@ -39,7 +39,7 @@ afterEach(() => {
 })
 
 describe('PeerSync invites', () => {
-  it('round-trips a botark://peer-invite token', () => {
+  it('round-trips a link://peer-invite token', () => {
     const keys = keypair()
     const nonce = Uint8Array.from(randomBytes(32))
     const { invite, token } = createInvite({
@@ -49,7 +49,7 @@ describe('PeerSync invites', () => {
       endpoints: ['192.168.1.20:4242'],
       now: T
     })
-    expect(token.startsWith('botark://peer-invite?')).toBe(true)
+    expect(token.startsWith('link://peer-invite?')).toBe(true)
     expect(token).toContain('spk=')
     expect(parsePairingUri(token)).toBeNull()
     expect(invite.peerId).toBe(peerIdFromPublicKeys(keys.staticPublicKey, keys.signingPublicKey))
@@ -61,6 +61,14 @@ describe('PeerSync invites', () => {
     expect(decoded.signingPublicKey).toEqual(keys.signingPublicKey)
     expect(decoded.nonce).toEqual(nonce)
     expect(encodeInvite(decoded)).toBe(token)
+  })
+
+  it('still accepts a botark://peer-invite token from an upstream BotArk peer', () => {
+    const keys = keypair()
+    const { token } = createInvite({ ...keys, now: T })
+    const upstream = token.replace(/^link:/, 'botark:')
+    expect(decodeInvite(upstream, { now: T }).peerId).toBe(peerIdFromPublicKeys(keys.staticPublicKey, keys.signingPublicKey))
+    expect(() => decodeInvite(token.replace(/^link:/, 'other:'), { now: T })).toThrow(expect.objectContaining({ code: 'invite-malformed' }))
   })
 
   it('rejects an expired invite and an all-zero or low-order public key', () => {

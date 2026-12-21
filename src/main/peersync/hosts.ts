@@ -22,6 +22,9 @@ export function discoverPeerSyncHosts(
       } catch {
         continue
       }
+      // IPv6 link-local (fe80::/10) only works with a zone id (fe80::1%en0): bind fails with
+      // EADDRNOTAVAIL without it, and the zone is meaningless to the other machine in an invite.
+      if (/^fe[89ab][0-9a-f]:/i.test(canonical)) continue
       if (seen.has(canonical)) continue
       seen.add(canonical)
       let score = 50

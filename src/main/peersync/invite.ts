@@ -1,8 +1,9 @@
 /**
  * Short-lived PeerSync invite tokens.
  *
- * Canonical form: `botark://peer-invite?v=1&pk&nonce&iat&exp[&label][&ep]`
- * This is not `botark://pair`, so mobile-sync `parsePairingUri` cannot redeem it.
+ * Canonical form: `link://peer-invite?v=1&pk&nonce&iat&exp[&label][&ep]`
+ * (`botark://peer-invite?...` from upstream BotArk peers is still accepted).
+ * This is not `link://pair`, so mobile-sync `parsePairingUri` cannot redeem it.
  *
  * The token carries the peer's canonical X25519 static public key (`pk`),
  * Ed25519 signing public key (`spk`), an optional label, optional LAN/Tailscale
@@ -41,7 +42,9 @@ export const INVITE_REPLAY_RETENTION_MS = 24 * 60 * 60 * 1000
 /** Invitee-side cap. The oldest consume is evicted so a full ledger does not block pairing. */
 export const INVITE_LEDGER_MAX = 256
 export const INVITE_LEDGER_FILE_NAME = 'invite-ledger.json'
-export const INVITE_URI_PREFIX = 'botark://peer-invite?'
+export const INVITE_URI_PREFIX = 'link://peer-invite?'
+/** Schemes accepted on decode: Link issues `link:`; upstream BotArk peers still send `botark:`. */
+const INVITE_PROTOCOLS = new Set(['link:', 'botark:'])
 
 const MIN_TTL_MS = 1000
 const LEDGER_VERSION = 1
@@ -189,7 +192,7 @@ export function decodeInvite(token: string, options?: { now?: number }): PeerInv
   } catch {
     throw new PeerSyncError('invite-malformed', 'Invite token is malformed')
   }
-  if (url.protocol !== 'botark:' || url.hostname !== 'peer-invite' || url.username || url.password || url.port || url.hash) {
+  if (!INVITE_PROTOCOLS.has(url.protocol) || url.hostname !== 'peer-invite' || url.username || url.password || url.port || url.hash) {
     throw new PeerSyncError('invite-malformed', 'Invite token is malformed')
   }
   if (url.pathname !== '' && url.pathname !== '/') {

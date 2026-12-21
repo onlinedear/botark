@@ -12,6 +12,7 @@ const PEER_STRINGS = [
   'Pair a desktop',
   'Peer invite QR',
   'Listen',
+  'Listening',
   'New invite',
   'Invite from the other desktop',
   'This peer is no longer available',
