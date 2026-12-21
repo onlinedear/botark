@@ -42,6 +42,8 @@ import { closeAllLocalProxyBridges } from './localProxyBridge'
 import { hardenVaultFilePermissions, registerVaultIpc } from './securityVault'
 import { getAppWindowIcon } from './appIcon'
 import { resolveUserDataDir } from './portableDataDir'
+import { dispatchLinkDeepLink, registerLinkDeepLinkIpc, registerLinkDeepLinkProtocol } from './linkDeepLink'
+import { findLinkDeepLinkArg, isLinkDeepLink } from '@shared/linkDeepLink'
 
 try {
   app.commandLine?.appendSwitch?.('disable-blink-features', 'AutomationControlled')
@@ -110,6 +112,11 @@ function dispatchCueCallback(rawUrl: string): void {
 
 // macOS delivers `cuedev://oauth/desktop-callback?...` via `open-url` instead of `second-instance`.
 app.on('open-url', (event, url) => {
+  if (isLinkDeepLink(url)) {
+    event.preventDefault()
+    dispatchLinkDeepLink(url)
+    return
+  }
   if (!url.toLowerCase().startsWith('cuedev://')) return
   event.preventDefault()
   dispatchCueCallback(url)
@@ -141,6 +148,9 @@ if (!gotLock) {
     if (cueCallback) {
       dispatchCueCallback(cueCallback)
     }
+    // Windows/Linux deliver `link://...` as an argv entry of the second launch.
+    const linkUrl = findLinkDeepLinkArg(argv)
+    if (linkUrl) dispatchLinkDeepLink(linkUrl)
     if (!mainWindow || mainWindow.isDestroyed()) return
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.show()
@@ -338,8 +348,12 @@ app.whenReady().then(async () => {
   registerSlackIpc(() => mainWindow)
   registerWecomIpc(() => mainWindow)
   registerDisplayIpc()
+  registerLinkDeepLinkIpc(() => mainWindow)
+  registerLinkDeepLinkProtocol()
   mainWindow = createMainWindow()
   readyForDeepLinks = true
+  const initialLinkUrl = findLinkDeepLinkArg(process.argv)
+  if (initialLinkUrl) dispatchLinkDeepLink(initialLinkUrl)
   const initialCueCallback = findCueCallbackArg(process.argv)
   if (initialCueCallback) pendingCueCallbacks.push(initialCueCallback)
   while (pendingCueCallbacks.length > 0) {

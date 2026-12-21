@@ -77,6 +77,8 @@ export interface ChatToolCall {
   toolType?: string
   status: 'running' | 'completed' | 'errored'
   summary?: string
+  /** Files this call changed, with line counts (ACP coding agents). */
+  files?: import('@shared/turnFiles').TurnFileChange[]
 }
 
 /** Inbound image/file part from Muse transcript / resources (path may be VM-local). */

@@ -149,6 +149,21 @@ final class SyncProtocolTests: XCTestCase {
         XCTAssertEqual(DirectHermesClient.normalizeBaseUrl("http://localhost:8642///"), "http://localhost:8642")
     }
 
+    func testDirectHermesStreamRetryOnlyCoversFailuresBeforeTheTurnStarted() {
+        XCTAssertTrue([429, 502, 503].allSatisfy(DirectHermesClient.isRetryableStreamStatus))
+        XCTAssertFalse([400, 401, 404, 500, 504].contains(where: DirectHermesClient.isRetryableStreamStatus))
+        XCTAssertTrue(DirectHermesClient.neverConnected(URLError(.cannotConnectToHost)))
+        XCTAssertTrue(DirectHermesClient.neverConnected(URLError(.dnsLookupFailed)))
+        // A dropped or timed-out connection may mean Hermes already took the message.
+        XCTAssertFalse(DirectHermesClient.neverConnected(URLError(.networkConnectionLost)))
+        XCTAssertFalse(DirectHermesClient.neverConnected(URLError(.timedOut)))
+        XCTAssertEqual(DirectHermesClient.streamRetryDelay(status: 502, attempt: 0, retryAfter: nil), 1)
+        XCTAssertEqual(DirectHermesClient.streamRetryDelay(status: 502, attempt: 4, retryAfter: nil), 3)
+        XCTAssertEqual(DirectHermesClient.streamRetryDelay(status: 429, attempt: 1, retryAfter: nil), 6)
+        XCTAssertEqual(DirectHermesClient.streamRetryDelay(status: 429, attempt: 0, retryAfter: "4"), 4)
+        XCTAssertEqual(DirectHermesClient.streamRetryDelay(status: 429, attempt: 0, retryAfter: "600"), 10)
+    }
+
     func testDecodesCollaborationRoomsAndToleratesLegacySnapshotsAndUnknownPlatforms() throws {
         let legacyJson = """
         {"version":1,"updatedAtMs":1,"hostName":"Mac","selectedBotId":null,"groups":[],"bots":[],"accounts":{},"messages":{},"approvals":{}}

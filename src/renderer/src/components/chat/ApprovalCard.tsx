@@ -14,6 +14,16 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { t } from '@/lib/i18n'
 import { useBotStore } from '@/store/botStore'
+import { runtimePlatform } from '@/lib/bridge'
+import { hasOpenOverlay } from '@/lib/overlay'
+import { keyBelongsToFocus, pickShortcutOption, shortcutHint, shortcutKind } from './approvalShortcuts'
+
+const IS_MAC = runtimePlatform === 'darwin' || (runtimePlatform === 'web' && /Mac/.test(globalThis.navigator?.platform ?? ''))
+
+/** `⌘⏎` -> `Meta+Enter` for assistive tech. */
+function ariaShortcut(hint: string): string {
+  return hint.replace('⌘', 'Meta+').replace('⌥', 'Alt+').replace('⏎', 'Enter').replace('Ctrl+⏎', 'Control+Enter')
+}
 
 /** Registrable domain for the "always" note: agent.qq.com → qq.com. Heuristic, display only. */
 function baseDomain(host: string): string {
@@ -89,6 +99,32 @@ function Card({
   const host = approval.host
   const meta = extractApprovalMetadata(approval)
   const options = resolveApprovalOptions(approval)
+  const kinds = options.map((option) => option.kind)
+  const rootRef = useRef<HTMLDivElement>(null)
+  // Only the first card on screen answers keys, so its buttons show the hints.
+  const [isKeyTarget, setIsKeyTarget] = useState(false)
+  useLayoutEffect(() => {
+    setIsKeyTarget(document.querySelector('[data-approval-card]') === rootRef.current)
+  })
+  const latest = useRef({ options, busy, onDecide })
+  latest.current = { options, busy, onDecide }
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const { options: current, busy: isBusy, onDecide: decide } = latest.current
+      if (isBusy || event.defaultPrevented) return
+      if (document.querySelector('[data-approval-card]') !== rootRef.current) return
+      if (hasOpenOverlay() || keyBelongsToFocus(event.target)) return
+      const index = pickShortcutOption(current.map((option) => option.kind), shortcutKind(event, IS_MAC))
+      const option = current[index]
+      if (!option) return
+      event.preventDefault()
+      event.stopPropagation()
+      decide(option)
+    }
+    // Capture phase: runs before the composer's own Enter handling (only reached when it is empty).
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [])
   const description = approval.detail ?? approval.reason
   const title = formatApprovalTitle(approval)
   const facts: Array<[string, string]> = []
@@ -104,6 +140,8 @@ function Card({
 
   return (
     <div
+      ref={rootRef}
+      data-approval-card=""
       role="alertdialog"
       aria-label={title}
       className="mx-auto mb-2 w-full max-w-[720px] animate-step-in rounded-2xl border border-line-strong bg-surface p-3.5 shadow-card"
@@ -151,21 +189,26 @@ function Card({
             {t('“Always allow” covers {domain} and its subdomains', { domain: baseDomain(host) })}
           </p>
         )}
-        {options.map((opt, idx) => (
-          <Button
-            key={`${opt.kind}:${opt.scope ?? idx}`}
-            size="sm"
-            variant={
-              idx === 0 && (opt.kind === 'allow_once' || opt.kind === 'allow_session' || opt.kind === 'allow_always')
-                ? 'primary'
-                : 'secondary'
-            }
-            disabled={busy}
-            onClick={() => onDecide(opt)}
-          >
-            {formatApprovalOptionLabel(approval, opt, meta.serviceName)}
-          </Button>
-        ))}
+        {options.map((opt, idx) => {
+          const hint = isKeyTarget ? shortcutHint(kinds, idx, IS_MAC) : undefined
+          return (
+            <Button
+              key={`${opt.kind}:${opt.scope ?? idx}`}
+              size="sm"
+              variant={
+                idx === 0 && (opt.kind === 'allow_once' || opt.kind === 'allow_session' || opt.kind === 'allow_always')
+                  ? 'primary'
+                  : 'secondary'
+              }
+              disabled={busy}
+              onClick={() => onDecide(opt)}
+              aria-keyshortcuts={hint ? ariaShortcut(hint) : undefined}
+            >
+              {formatApprovalOptionLabel(approval, opt, meta.serviceName)}
+              {hint && <kbd className="ml-1.5 font-sans text-[11px] opacity-60">{hint}</kbd>}
+            </Button>
+          )
+        })}
       </div>
     </div>
   )

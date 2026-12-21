@@ -150,6 +150,8 @@ export interface MuseToolCallView {
   toolType?: string
   status: 'running' | 'completed' | 'errored'
   summary?: string
+  /** Files this call changed, with line counts (ACP coding agents). */
+  files?: import('./turnFiles').TurnFileChange[]
 }
 
 export interface MuseMediaPartView {
@@ -1548,6 +1550,8 @@ export const ACP_CHANNELS = {
   listAccounts: 'bothub:acp:list-accounts',
   clearAuth: 'bothub:acp:clear-auth',
   rpc: 'bothub:acp:rpc',
+  /** Show a file the agent changed in Finder / Explorer (only inside the account's working directory). */
+  revealFile: 'bothub:acp:reveal-file',
   event: 'bothub:acp:event'
 } as const
 
@@ -1666,6 +1670,8 @@ export interface AcpToolCallInfo {
   name: string
   status: 'running' | 'completed' | 'errored'
   summary?: string
+  /** Files this call changed, from the agent's `diff` content. */
+  files?: import('./turnFiles').TurnFileChange[]
 }
 
 /** A pending `session/request_permission` from the agent. */

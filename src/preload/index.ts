@@ -45,6 +45,7 @@ import {
   type UpdateStatusEvent
 } from '@shared/ipc'
 import { PEER_SYNC_CHANNELS, type PeerInbound, type PeerSyncStateView } from '@shared/peerSync'
+import { LINK_DEEP_LINK_CHANNELS, type LinkDeepLinkAction } from '@shared/linkDeepLink'
 import {
   MOBILE_SYNC_CHANNELS,
   type MobileRelayCommand,
@@ -314,6 +315,7 @@ const bridge: BotHubBridge = {
     listAccounts: () => ipcRenderer.invoke(ACP_CHANNELS.listAccounts),
     clearAuth: (accountId) => ipcRenderer.invoke(ACP_CHANNELS.clearAuth, accountId),
     rpc: (request) => ipcRenderer.invoke(ACP_CHANNELS.rpc, request),
+    revealFile: (accountId, path) => ipcRenderer.invoke(ACP_CHANNELS.revealFile, accountId, path),
     onEvent: (listener) => {
       const handler = (_event: unknown, payload: AcpMainEvent) => listener(payload)
       ipcRenderer.on(ACP_CHANNELS.event, handler)
@@ -354,6 +356,14 @@ const bridge: BotHubBridge = {
       const handler = () => listener()
       ipcRenderer.on(DISPATCH_MCP_DECISIONS_CHANGED_CHANNEL, handler)
       return () => { ipcRenderer.removeListener(DISPATCH_MCP_DECISIONS_CHANGED_CHANNEL, handler) }
+    }
+  },
+  linkDeepLink: {
+    takePending: () => ipcRenderer.invoke(LINK_DEEP_LINK_CHANNELS.takePending),
+    onOpen: (listener) => {
+      const handler = (_event: unknown, action: LinkDeepLinkAction) => listener(action)
+      ipcRenderer.on(LINK_DEEP_LINK_CHANNELS.open, handler)
+      return () => ipcRenderer.removeListener(LINK_DEEP_LINK_CHANNELS.open, handler)
     }
   },
   peerSync: {

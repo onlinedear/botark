@@ -236,10 +236,33 @@ describe('hermesClient protocol helpers', () => {
       accountId: 'fixture', baseUrl: 'http://127.0.0.1:8642',
       sessionId: 'session', sessionKey: 'fixture', userContent: 'Hello',
       controller: new AbortController(), callbacks: { onDelta: vi.fn() },
-      fetchImpl: async () => new Response(body, { status: 502 })
-    })).rejects.toMatchObject({ name: 'HermesApiError', status: 502 })
+      // 500 is never retried (the turn may have started), so the one body is read and capped.
+      fetchImpl: async () => new Response(body, { status: 500 })
+    })).rejects.toMatchObject({ name: 'HermesApiError', status: 500 })
     expect(cancel).toHaveBeenCalledOnce()
     expect(pulledChunks * chunk.byteLength).toBeLessThanOrEqual(1024 * 1024)
+  })
+
+  it('retries a gateway 502 with a fresh request before the stream opens', async () => {
+    vi.useFakeTimers()
+    try {
+      const statuses = [502, 502, 502]
+      const fetchImpl = vi.fn(async () => new Response('bad gateway', { status: statuses.shift() ?? 502 }))
+      const onActivity = vi.fn()
+      const pending = streamNativeSessionTurn({
+        accountId: 'fixture', baseUrl: 'http://127.0.0.1:8642',
+        sessionId: 'session', sessionKey: 'fixture', userContent: 'Hello',
+        controller: new AbortController(), callbacks: { onDelta: vi.fn(), onActivity },
+        fetchImpl
+      })
+      const settled = expect(pending).rejects.toMatchObject({ name: 'HermesApiError', status: 502 })
+      await vi.runAllTimersAsync()
+      await settled
+      expect(fetchImpl).toHaveBeenCalledTimes(3)
+      expect(onActivity.mock.calls.filter((call) => call[0].code === 'retrying')).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('caps oversized non-SSE JSON fallback bodies and bounds stalled error/JSON body reads', async () => {

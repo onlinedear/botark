@@ -1,4 +1,5 @@
-import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { resolveInside } from './revealFile'
 import {
   ACP_CHANNELS,
   type AcpAttachmentInput,
@@ -414,6 +415,18 @@ export function registerAcpIpc(
     clearAcpAccount(id)
     if (id !== '*') broadcast({ type: 'login', accountId: id, signedIn: false })
     return { accountId: id, signedIn: false }
+  })
+
+  ipcMain.handle(ACP_CHANNELS.revealFile, async (event, accountId: unknown, filePath: unknown): Promise<boolean> => {
+    assertDesktopSender(event)
+    if (typeof accountId !== 'string' || typeof filePath !== 'string') return false
+    const account = getAcpAccount(accountId)
+    if (!account?.cwd) return false
+    // Only reveal (never open or run) a file inside the working directory the agent was given.
+    const target = resolveInside(account.cwd, filePath)
+    if (!target) return false
+    shell.showItemInFolder(target)
+    return true
   })
 
   ipcMain.handle(ACP_CHANNELS.rpc, async (event, request: unknown): Promise<AcpRpcResponse> => {

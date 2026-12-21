@@ -8,6 +8,7 @@ import { PeerDmView } from '@/components/peers/PeerDmView'
 import { PeerPairingDialog } from '@/components/peers/PeerPairingDialog'
 import { Sidebar } from '@/components/sidebar/Sidebar'
 import { usePeerSelection } from '@/services/peerSelection'
+import type { LinkDeepLinkAction } from '@shared/linkDeepLink'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { UpdateBanner } from '@/components/update/UpdateBanner'
 import { openSettingsFromMenu, useGlobalShortcuts } from '@/lib/shortcuts'
@@ -221,6 +222,18 @@ export default function App() {
     return startMcpAutoStart((scope, request) => workspace.manage(scope, request))
   }, [])
   useEffect(() => window.electron?.onOpenSettings?.(openSettingsFromMenu), [])
+  useEffect(() => {
+    // `link://` links clicked in a browser or chat. A peer invite opens the pairing dialog
+    // pre-filled; the user still presses Pair. A phone pairing link only brings Link forward.
+    const deepLinks = getBridge()?.linkDeepLink
+    if (!deepLinks) return
+    const handle = (action: LinkDeepLinkAction) => {
+      if (action.kind === 'peer-invite') usePeerSelection.getState().openPairingWithInvite(action.token)
+    }
+    const off = deepLinks.onOpen(handle)
+    void deepLinks.takePending().then((list) => list.forEach(handle)).catch(() => undefined)
+    return off
+  }, [])
   useEffect(
     () =>
       getBridge()?.credentialVault?.onOpenWebSession?.(({ botId, url }) => {

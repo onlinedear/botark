@@ -25,6 +25,7 @@ import type {
 } from '@shared/ipc'
 import { agentPath, mergeMeta, type AcpPreset } from './acpPresets'
 import { isRoomToolPermission } from './roomMcpServer'
+import { fileChangeFromDiff, mergeToolFiles, type TurnFileChange } from '@shared/turnFiles'
 
 const STREAM_THROTTLE_MS = 80
 const STDERR_TAIL = 2000
@@ -158,6 +159,17 @@ function permissionDetail(request: acp.RequestPermissionRequest): string | undef
   }
   const text = parts.join('\n').trim()
   return text ? text.slice(0, 1200) : undefined
+}
+
+/** `diff` blocks of a tool call -> per-file line counts for the "files changed" list. */
+function diffFiles(content: acp.ToolCallContent[] | null | undefined): TurnFileChange[] {
+  const files: TurnFileChange[] = []
+  for (const block of content ?? []) {
+    if (block.type !== 'diff') continue
+    const change = fileChangeFromDiff(block)
+    if (change) files.push(change)
+  }
+  return files
 }
 
 export class AcpAgent {
@@ -562,22 +574,27 @@ export class AcpAgent {
         this.activity(turn, 'acp-plan', `计划 ${done}/${total}${current ? `：${current}` : ''}`, true)
         break
       }
-      case 'tool_call':
+      case 'tool_call': {
+        const files = mergeToolFiles(undefined, diffFiles(update.content))
         turn.tools.set(update.toolCallId, {
           id: update.toolCallId,
           name: update.title || String(update.kind ?? 'tool'),
           status: toolStatus(update.status),
-          summary: update.kind ? String(update.kind) : undefined
+          summary: update.kind ? String(update.kind) : undefined,
+          ...(files ? { files } : {})
         })
         this.flush(turn, false)
         break
+      }
       case 'tool_call_update': {
         const prev = turn.tools.get(update.toolCallId)
+        const files = mergeToolFiles(prev?.files, diffFiles(update.content))
         turn.tools.set(update.toolCallId, {
           id: update.toolCallId,
           name: update.title || prev?.name || 'tool',
           status: update.status ? toolStatus(update.status) : prev?.status ?? 'running',
-          summary: prev?.summary
+          summary: prev?.summary,
+          ...(files ? { files } : {})
         })
         this.flush(turn, false)
         break

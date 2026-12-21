@@ -26,6 +26,7 @@ import { randomUUID } from 'node:crypto'
 import { loadAccountProxyUrl } from '../muse/accountProxy'
 import { proxyFetch } from '../proxyTransport'
 import { getHermesAccount, normalizeHermesBaseUrl } from './hermesStore'
+import { HERMES_STREAM_MAX_RETRIES, openWithHermesRetry } from './streamRetry'
 
 export class HermesApiError extends Error {
   readonly status: number
@@ -1038,7 +1039,30 @@ export interface HermesSendResult {
   media?: MuseMediaPartView[]
 }
 
+/** Open the stream; transient gateway failures that cannot have started the turn are retried. */
 async function openHermesStream(
+  accountId: string,
+  url: string,
+  init: RequestInit,
+  signal: AbortSignal,
+  explicitFetch?: typeof fetch,
+  callbacks?: HermesStreamCallbacks
+): Promise<Response> {
+  return openWithHermesRetry(
+    () => openHermesStreamOnce(accountId, url, init, signal, explicitFetch),
+    signal,
+    ({ attempt, delayMs, reason }) => {
+      console.warn(`[hermes] stream open failed (${reason}), retry ${attempt}/${HERMES_STREAM_MAX_RETRIES} in ${delayMs}ms`)
+      callbacks?.onActivity?.({
+        code: 'retrying',
+        text: `Hermes is temporarily unavailable, retrying in ${Math.round(delayMs / 1000)}s (${attempt}/${HERMES_STREAM_MAX_RETRIES})…`,
+        busy: true
+      })
+    }
+  )
+}
+
+async function openHermesStreamOnce(
   accountId: string,
   url: string,
   init: RequestInit,
@@ -1246,7 +1270,8 @@ export async function streamNativeSessionTurn(args: {
       body: JSON.stringify(body)
     },
     signal,
-    args.fetchImpl
+    args.fetchImpl,
+    args.callbacks
   )
 
   signal.throwIfAborted()
@@ -1461,7 +1486,8 @@ export async function streamOpenAICompatTurn(args: {
       })
     },
     signal,
-    args.fetchImpl
+    args.fetchImpl,
+    args.callbacks
   )
 
   signal.throwIfAborted()

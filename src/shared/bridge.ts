@@ -366,6 +366,8 @@ export interface AcpBridge {
   listAccounts(): Promise<AcpAuthStatus[]>
   clearAuth(accountId: string): Promise<AcpAuthStatus>
   rpc(request: AcpRpcRequest): Promise<AcpRpcResponse>
+  /** Reveal a changed file in the file manager; false when it is outside the working directory or gone. */
+  revealFile?(accountId: string, path: string): Promise<boolean>
   onEvent(listener: (event: AcpMainEvent) => void): () => void
 }
 
@@ -432,6 +434,7 @@ export interface BotHubBridge {
   readonly acp?: AcpBridge
   readonly mobileSync?: MobileSyncBridge
   readonly peerSync?: import('./peerSync').PeerSyncBridge
+  readonly linkDeepLink?: import('./linkDeepLink').LinkDeepLinkBridge
   readonly slack?: SlackBridge
   readonly wecom?: WecomBridge
   readonly workspace?: WorkspaceBridge

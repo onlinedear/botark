@@ -17,6 +17,7 @@ import type { NativeDocumentTarget } from './NativeDocumentDialog'
 import { SessionInteractiveCard } from './SessionInteractiveCard'
 import { triggerShareConversation } from './ShareConversationDialog'
 import { t } from '@/lib/i18n'
+import { TurnFilesCard } from './TurnFilesCard'
 
 const ARTICLE_ICON = <FileText className="size-4" aria-hidden />
 const OPEN_PANEL_ICON = <Maximize2 className="size-3" />
@@ -1209,6 +1210,9 @@ export const MessageBubble = memo(function MessageBubble({
           />
         </div>
       )}
+
+      {/* 4b. Files a coding agent changed in this reply (+/- lines per file) */}
+      {!mine && tools.length > 0 && <TurnFilesCard tools={tools} accountId={message.accountId} />}
 
       {/* 5. Rich widgets / interactive cards / CTA buttons below message text */}
       {!mine && rich.length > 0 && (

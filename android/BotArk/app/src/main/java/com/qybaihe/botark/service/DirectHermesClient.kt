@@ -75,7 +75,47 @@ class DirectHermesClient {
         .readTimeout(0, TimeUnit.SECONDS)
         .build()
 
+    /**
+     * Open a chat stream, retrying only failures where the turn cannot have started
+     * (same policy as the desktop's src/main/hermes/streamRetry.ts): 429/502/503 before
+     * any body was read, and connections that never reached the server.
+     */
+    private fun executeStream(req: Request): okhttp3.Response {
+        var attempt = 0
+        while (true) {
+            var delayMs: Long
+            try {
+                val resp = client.newCall(req).execute()
+                if (!isRetryableStreamStatus(resp.code) || attempt >= STREAM_MAX_RETRIES) return resp
+                delayMs = streamRetryDelayMs(resp.code, attempt, resp.header("Retry-After"))
+                resp.close()
+            } catch (error: java.io.IOException) {
+                if (!neverConnected(error) || attempt >= STREAM_MAX_RETRIES) throw error
+                delayMs = streamRetryDelayMs(null, attempt, null)
+            }
+            attempt += 1
+            Thread.sleep(delayMs)
+        }
+    }
+
     companion object {
+        const val STREAM_MAX_RETRIES = 2
+
+        fun isRetryableStreamStatus(status: Int): Boolean = status == 429 || status == 502 || status == 503
+
+        /** Refused, unknown host or no route: the request never reached Hermes. Resets and timeouts are not retried. */
+        fun neverConnected(error: Throwable): Boolean =
+            error is java.net.ConnectException ||
+                error is java.net.UnknownHostException ||
+                error is java.net.NoRouteToHostException
+
+        /** 1s then 3s; 429 doubles to 2s then 6s; a numeric Retry-After wins, capped at 10s. */
+        fun streamRetryDelayMs(status: Int?, attempt: Int, retryAfter: String?): Long {
+            retryAfter?.trim()?.toIntOrNull()?.takeIf { it >= 0 }?.let { return minOf(it, 10) * 1000L }
+            val table = if (status == 429) longArrayOf(2_000, 6_000) else longArrayOf(1_000, 3_000)
+            return table[minOf(attempt, table.size - 1)]
+        }
+
         fun normalizeBaseUrl(raw: String): String {
             var s = raw.trim()
             if (!s.contains("://")) s = "http://$s"
@@ -213,7 +253,7 @@ class DirectHermesClient {
             .post(body.toRequestBody(jsonMedia))
             .build()
 
-        client.newCall(req).execute().use { resp ->
+        executeStream(req).use { resp ->
             if (!resp.isSuccessful) throw Exception("Hermes HTTP ${resp.code}")
             val reader = BufferedReader(InputStreamReader(resp.body!!.byteStream()))
             val parser = HermesSseParser()
@@ -331,7 +371,7 @@ class DirectHermesClient {
             .post(body.toRequestBody(jsonMedia))
             .build()
 
-        client.newCall(req).execute().use { resp ->
+        executeStream(req).use { resp ->
             if (!resp.isSuccessful) throw Exception("Hermes HTTP ${resp.code}")
             val reader = BufferedReader(InputStreamReader(resp.body!!.byteStream()))
             val parser = HermesSseParser()

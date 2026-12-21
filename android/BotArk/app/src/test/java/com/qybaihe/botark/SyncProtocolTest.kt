@@ -176,6 +176,22 @@ class SyncProtocolTest {
     }
 
     @Test
+    fun directHermesStreamRetryOnlyCoversFailuresBeforeTheTurnStarted() {
+        assertTrue(listOf(429, 502, 503).all(DirectHermesClient::isRetryableStreamStatus))
+        assertTrue(listOf(400, 401, 404, 500, 504).none(DirectHermesClient::isRetryableStreamStatus))
+        assertTrue(DirectHermesClient.neverConnected(java.net.ConnectException("refused")))
+        assertTrue(DirectHermesClient.neverConnected(java.net.UnknownHostException("dns")))
+        // A reset or timeout may mean Hermes already took the message.
+        assertFalse(DirectHermesClient.neverConnected(java.net.SocketException("Connection reset")))
+        assertFalse(DirectHermesClient.neverConnected(java.net.SocketTimeoutException("timeout")))
+        assertEquals(1_000L, DirectHermesClient.streamRetryDelayMs(502, 0, null))
+        assertEquals(3_000L, DirectHermesClient.streamRetryDelayMs(502, 4, null))
+        assertEquals(6_000L, DirectHermesClient.streamRetryDelayMs(429, 1, null))
+        assertEquals(4_000L, DirectHermesClient.streamRetryDelayMs(429, 0, "4"))
+        assertEquals(10_000L, DirectHermesClient.streamRetryDelayMs(429, 0, "600"))
+    }
+
+    @Test
     fun decodesCollaborationRoomsAndToleratesLegacySnapshotsAndUnknownPlatforms() {
         val json = Json { ignoreUnknownKeys = true }
         val legacy = json.decodeFromString<WorkspaceSnapshot>(

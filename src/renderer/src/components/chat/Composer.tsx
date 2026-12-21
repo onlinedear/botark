@@ -437,6 +437,7 @@ export function Composer({ bot, account, typing = false, onSend, onCancel, onCon
             <textarea
               {...prompts.textareaProps}
               ref={textareaRef}
+              data-chat-composer=""
               value={text}
               rows={1}
               onChange={(event) => {

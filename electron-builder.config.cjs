@@ -59,7 +59,13 @@ module.exports = {
       : [])
   ],
   asar: true,
+  // Unsigned macOS builds get an ad-hoc signature so they verify (see the script).
+  ...(macSigned ? {} : { afterPack: './scripts/adhoc-sign.cjs' }),
   protocols: [
+    {
+      name: 'Link',
+      schemes: ['link']
+    },
     {
       name: 'Cue Desktop OAuth Callback',
       schemes: ['cuedev']

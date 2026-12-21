@@ -101,6 +101,63 @@ public actor DirectHermesClient {
         return (obj?["error"] as? [String: Any])?["message"] as? String
     }
 
+    // MARK: Stream retry (same policy as the desktop's src/main/hermes/streamRetry.ts)
+    // Retrying a chat POST can run the message twice if Hermes already took it, so only
+    // failures where the turn cannot have started are retried: 429/502/503 before any
+    // body was read, and connections that never reached the server. 500/504, resets and
+    // timeouts are not retried. At most 2 retries.
+
+    static let streamMaxRetries = 2
+
+    static func isRetryableStreamStatus(_ status: Int) -> Bool {
+        status == 429 || status == 502 || status == 503
+    }
+
+    static func neverConnected(_ error: Error) -> Bool {
+        guard let urlError = error as? URLError else { return false }
+        switch urlError.code {
+        case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Backoff in seconds: 1 then 3; 429 doubles to 2 then 6; a numeric Retry-After wins, capped at 10.
+    static func streamRetryDelay(status: Int?, attempt: Int, retryAfter: String?) -> Double {
+        if let retryAfter, let seconds = Int(retryAfter.trimmingCharacters(in: .whitespaces)), seconds >= 0 {
+            return Double(min(seconds, 10))
+        }
+        let table: [Double] = status == 429 ? [2, 6] : [1, 3]
+        return table[min(attempt, table.count - 1)]
+    }
+
+    private func openStream(_ req: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
+        var attempt = 0
+        while true {
+            let delay: Double
+            do {
+                let (bytes, resp) = try await session.bytes(for: req)
+                guard let http = resp as? HTTPURLResponse,
+                      Self.isRetryableStreamStatus(http.statusCode),
+                      attempt < Self.streamMaxRetries else {
+                    return (bytes, resp)
+                }
+                delay = Self.streamRetryDelay(
+                    status: http.statusCode,
+                    attempt: attempt,
+                    retryAfter: http.value(forHTTPHeaderField: "Retry-After")
+                )
+                bytes.task.cancel()
+            } catch {
+                guard Self.neverConnected(error), attempt < Self.streamMaxRetries else { throw error }
+                delay = Self.streamRetryDelay(status: nil, attempt: attempt, retryAfter: nil)
+            }
+            attempt += 1
+            try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+        }
+    }
+
     public static func normalizeBaseUrl(_ raw: String) -> String {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if !s.contains("://") { s = "http://\(s)" }
@@ -259,7 +316,7 @@ public actor DirectHermesClient {
         if let model = credential.model, !model.isEmpty { body["model"] = model }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (bytes, resp) = try await session.bytes(for: req)
+        let (bytes, resp) = try await openStream(req)
         guard let http = resp as? HTTPURLResponse else {
             throw DirectHermesError.httpError(0, String(localized: "No Response"))
         }
@@ -366,7 +423,7 @@ public actor DirectHermesClient {
             "messages": [["role": "user", "content": text]]
         ])
 
-        let (bytes, resp) = try await session.bytes(for: req)
+        let (bytes, resp) = try await openStream(req)
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             throw DirectHermesError.httpError(code, String(localized: "OpenAI-Compatible Request Failed"))

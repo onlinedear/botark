@@ -6,16 +6,28 @@ import { useT } from '@/lib/i18n'
 import { usePeerSelection } from '@/services/peerSelection'
 import { usePeerSyncState } from '@/services/peerSyncBridge'
 
-/** Paste or show a `botark://peer-invite` token. Acceptance still requires both owners. */
+/** Paste or show a `link://peer-invite` token. Acceptance still requires both owners. */
 export function PeerPairingDialog() {
   const tr = useT()
   const open = usePeerSelection((s) => s.pairingOpen)
   const setOpen = usePeerSelection((s) => s.setPairingOpen)
   const state = usePeerSyncState()
+  const prefill = usePeerSelection((s) => s.prefillInviteToken)
+  const takePrefill = usePeerSelection((s) => s.takePrefillInviteToken)
   const [token, setToken] = useState('')
   const [qr, setQr] = useState('')
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
+
+  // A clicked `link://peer-invite` link opens this dialog with the other desktop's invite filled in.
+  useEffect(() => {
+    if (!prefill) return
+    const next = takePrefill()
+    if (next) {
+      setToken(next)
+      setError(undefined)
+    }
+  }, [prefill, takePrefill])
 
   useEffect(() => {
     let cancelled = false
@@ -40,6 +52,12 @@ export function PeerPairingDialog() {
 
   if (!open) return null
   const sync = getBridge()?.peerSync
+  // Inviting and pairing both need the listener; start it on demand instead of failing with "not running".
+  const ensureRunning = async () => {
+    if (!sync) return
+    const current = await sync.getState()
+    if (!current.running) await sync.start()
+  }
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true)
     setError(undefined)
@@ -63,8 +81,17 @@ export function PeerPairingDialog() {
         )}
         {qr && <img src={qr} alt={tr('Peer invite QR')} className="mx-auto mb-3 size-[220px] rounded-xl bg-white p-2" />}
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" disabled={busy || !sync} onClick={() => sync && void run(() => sync.start())}>{tr('Listen')}</Button>
-          <Button size="sm" disabled={busy || !sync} onClick={() => sync && void run(() => sync.rotateInvite())}>{tr('New invite')}</Button>
+          <Button size="sm" disabled={busy || !sync || Boolean(state?.running)} onClick={() => sync && void run(() => sync.start())}>{state?.running ? tr('Listening') : tr('Listen')}</Button>
+          <Button
+            size="sm"
+            disabled={busy || !sync || Boolean(state?.disabledReason)}
+            onClick={() => sync && void run(async () => {
+              await ensureRunning()
+              await sync.rotateInvite()
+            })}
+          >
+            {tr('New invite')}
+          </Button>
         </div>
         <label className="mt-3 block text-[12px] font-medium text-ink-secondary" htmlFor="peer-invite-token">
           {tr('Invite from the other desktop')}
@@ -74,7 +101,7 @@ export function PeerPairingDialog() {
           value={token}
           onChange={(event) => setToken(event.target.value)}
           className="mt-1 h-20 w-full rounded-xl border border-line bg-main px-3 py-2 text-[12px] text-ink"
-          placeholder="botark://peer-invite?..."
+          placeholder="link://peer-invite?..."
         />
         <div className="mt-2 flex justify-end">
           <Button
@@ -82,6 +109,7 @@ export function PeerPairingDialog() {
             variant="primary"
             disabled={busy || !sync || token.trim() === ''}
             onClick={() => sync && void run(async () => {
+              await ensureRunning()
               await sync.pair(token.trim())
               setToken('')
               setOpen(false)
