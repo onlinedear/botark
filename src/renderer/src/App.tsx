@@ -10,6 +10,7 @@ import { UpdateBanner } from '@/components/update/UpdateBanner'
 import { openSettingsFromMenu, useGlobalShortcuts } from '@/lib/shortcuts'
 import { useRooms } from '@/rooms/roomStore'
 import { applySlackConnection } from '@/rooms/slackRooms'
+import { applyWecomConnection } from '@/rooms/wecomRooms'
 import { startAdapterBridge } from '@/services/adapterBridge'
 import { startMobileSyncBridge } from '@/services/mobileSyncBridge'
 import { useBotStore } from '@/store/botStore'
@@ -217,6 +218,24 @@ export default function App() {
       .then((state) => { if (live) applySlackConnection(bridge, state) })
       .catch(() => {})
     return () => { live = false }
+  }, [])
+  useEffect(() => {
+    // WeCom reconnects on launch when it was connected last time.
+    const bridge = window.electron?.wecom
+    if (!bridge) return
+    let live = true
+    const off = bridge.onState((state) => { if (live) applyWecomConnection(bridge, state) })
+    void bridge.request({ op: 'status' })
+      .then(async (state) => {
+        if (!live) return
+        applyWecomConnection(bridge, state)
+        if (state.saved && state.autoConnect && !state.active) {
+          const next = await bridge.request({ op: 'connect' })
+          if (live) applyWecomConnection(bridge, next)
+        }
+      })
+      .catch(() => {})
+    return () => { live = false; off() }
   }, [])
   useGlobalShortcuts()
 

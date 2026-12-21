@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronUp, CircleDashed, Loader2, Target, XCircle }
 import { ArkConsensusSealSvg } from '@/components/ui/ArkGlyphs'
 import { BotAvatar } from '@/components/ui/Avatar'
 import { desktopCopy, useDesktopLocale } from '@/lib/desktopCopy'
+import { WECOM_AUTHOR_PREFIX } from '@shared/wecom'
 import { isOnlineAccountStatus } from '@/lib/sidebarCompat'
 import { useBotStore } from '@/store/botStore'
 import type { Bot, BotAccount } from '@/types'
@@ -101,7 +102,7 @@ export function summarizeRoomStrip(snapshot: RoomTaskSnapshot): RoomStripSummary
 
 export function formatTaskAssignedBy(assignedBy: string): string {
   const trimmed = assignedBy.trim()
-  const isPlainAuthor = trimmed === 'User' || trimmed === 'BotArk' || trimmed.startsWith('Slack ')
+  const isPlainAuthor = trimmed === 'User' || trimmed === 'BotArk' || trimmed.startsWith('Slack ') || trimmed.startsWith(WECOM_AUTHOR_PREFIX)
   const author = isPlainAuthor ? trimmed : `@${trimmed.replace(/^@+/, '')}`
   return desktopCopy('来自 {0}', 'from {0}', [author])
 }

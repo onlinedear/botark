@@ -2,7 +2,7 @@ import { desktopCopy, useDesktopLocale } from '@/lib/desktopCopy'
 import { useEffect, useMemo, useState } from 'react'
 import { getPlatform } from '@adapters/platforms'
 import { adapterRegistry } from '@adapters/registry'
-import { ArrowRightLeft, ArrowUpRight, Pencil, RotateCcw, Trash2, UserMinus, X } from 'lucide-react'
+import { ArrowRightLeft, ArrowUpRight, MessagesSquare, Pencil, RotateCcw, Trash2, UserMinus, X } from 'lucide-react'
 import { Section } from '@/components/info/Section'
 import { PaneHeader } from '@/components/layout/PaneHeader'
 import {
@@ -40,9 +40,10 @@ import {
 } from './roomStore'
 import { encodeRoomMemberDrag, ROOM_MEMBER_DRAG_MIME } from './roomDnd'
 import { SlackPanel } from './SlackPanel'
+import { WecomPanel } from './WecomPanel'
 import { WorkspaceTools } from './WorkspaceTools'
 
-type RoomTab = 'overview' | 'workspace' | 'slack'
+type RoomTab = 'overview' | 'workspace' | 'slack' | 'wecom'
 
 export function RoomInspectorPanel({ room }: { room: CollabRoom }) {
   useDesktopLocale()
@@ -51,7 +52,7 @@ export function RoomInspectorPanel({ room }: { room: CollabRoom }) {
   const accounts = useBotStore((s) => s.accounts)
   const selectBot = useBotStore((s) => s.selectBot)
   const speaker = useRooms((s) => s.speakers[room.id])
-  const audience = useRooms((s) => s.externalAudiences[room.id])
+  const audience = useRooms((s) => s.externalAudiences[room.id] ?? s.wecomAudiences[room.id])
   const slackDestination = roomSlackDestination(room)
   const allRooms = useRooms((s) => s.rooms)
   const [tab, setTab] = useState<RoomTab>('overview')
@@ -138,7 +139,11 @@ export function RoomInspectorPanel({ room }: { room: CollabRoom }) {
             options={[
               { value: 'overview', label: desktopCopy("编排", "Coordination"), icon: <ArkRelayOrbSvg /> },
               { value: 'workspace', label: desktopCopy("工作区", "Workspace"), icon: <ArkWorkspaceVaultSvg /> },
-              ...(room.coordinatorId ? [] : [{ value: 'slack' as const, label: 'Slack', icon: <ArkSlackWeaveSvg /> }])
+              // Slack is kept but hidden; it only shows for a room that is already linked to Slack.
+              ...(room.coordinatorId || !(slackDestination || room.slackParent)
+                ? []
+                : [{ value: 'slack' as const, label: 'Slack', icon: <ArkSlackWeaveSvg /> }]),
+              ...(room.coordinatorId || room.slackParent ? [] : [{ value: 'wecom' as const, label: desktopCopy('企业微信', 'WeCom'), icon: <MessagesSquare /> }])
             ]}
           />
         </div>
@@ -488,6 +493,8 @@ export function RoomInspectorPanel({ room }: { room: CollabRoom }) {
             ) : (
               <SlackPanel id={room.id} variant="inspector" />
             ))}
+
+          {tab === 'wecom' && !room.coordinatorId && !room.slackParent && <WecomPanel id={room.id} />}
         </div>
       </div>
     </>

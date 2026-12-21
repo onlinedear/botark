@@ -1,6 +1,7 @@
 import { DISPLAY_LOCALE_CHANNEL } from '@shared/displayLocale'
 import { getNativeDisplayLocale, setNativeDisplayLocale } from './nativeDisplayCopy'
 import { registerSlackIpc, stopSlack } from './slack/slackIpc'
+import { registerWecomIpc, stopWecom } from './wecom/wecomIpc'
 import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
 import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspacePortal'
 import { registerDispatchMcpIpc, stopDispatchConnector } from './mcp/dispatchIpc'
@@ -281,6 +282,7 @@ app.on('before-quit', (event) => {
   disposeAllMuseManagers()
   const cleanup = Promise.allSettled([
     stopSlack(),
+    stopWecom(),
     stopWorkspaces(),
     stopWorkspacePortals(),
     stopDispatchConnector(),
@@ -322,6 +324,7 @@ app.whenReady().then(async () => {
   registerWorkspacePortalIpc(() => mainWindow)
   registerDispatchMcpIpc(() => mainWindow)
   registerSlackIpc(() => mainWindow)
+  registerWecomIpc(() => mainWindow)
   registerDisplayIpc()
   mainWindow = createMainWindow()
   readyForDeepLinks = true

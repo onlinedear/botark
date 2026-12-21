@@ -1,5 +1,6 @@
 import type { DispatchMcpBridge } from './dispatchMcp'
 import type { SlackBridge } from './slack'
+import type { WecomBridge } from './wecom'
 import type { WorkspaceBridge } from './workspace'
 import type { PortalBridge } from './workspacePortal'
 import type { MuseAutoLoginRequest, MuseAutoLoginResult } from './museBatch'
@@ -397,6 +398,7 @@ export interface BotHubBridge {
   readonly acp?: AcpBridge
   readonly mobileSync?: MobileSyncBridge
   readonly slack?: SlackBridge
+  readonly wecom?: WecomBridge
   readonly workspace?: WorkspaceBridge
   readonly workspacePortal?: PortalBridge
   readonly dispatchMcp?: DispatchMcpBridge

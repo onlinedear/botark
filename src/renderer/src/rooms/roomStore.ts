@@ -51,6 +51,8 @@ interface SlackDestination {
 interface RoomState {
   externalAudiences: Record<string, string | undefined>
   slackDestinations: Record<string, SlackDestination | undefined>
+  /** Rooms bound to a WeCom chat, e.g. "企业微信 群聊 …3f9a". */
+  wecomAudiences: Record<string, string | undefined>
   rooms: CollabRoom[]
   speakers: Record<string, string | undefined>
   liveReplies: Record<string, RoomMessage | undefined>
@@ -115,6 +117,7 @@ export const useRooms = create<RoomState>()(
       turnProgress: {},
       errors: {},
       slackDestinations: {},
+      wecomAudiences: {},
       externalAudiences: {}
     }),
     {
@@ -989,11 +992,13 @@ export function retryRoomBrief(id: string, botId?: string): Promise<void> {
 export async function submitBrief(
   id: string,
   input: string,
-  { author = 'User', messageId = createId('post'), references = [], slackDestination, timeouts }: {
+  { author = 'User', messageId = createId('post'), references = [], slackDestination, externalAudience, timeouts }: {
     author?: string
     messageId?: string
     references?: RoomReference[]
     slackDestination?: SlackDestination
+    /** Non-Slack outside audience of this run (WeCom); hides local tool errors from it. */
+    externalAudience?: string
     timeouts?: { prepMs?: number; turnMs?: number; predecessorGraceMs?: number }
   } = {}
 ) {
@@ -1008,6 +1013,7 @@ export async function submitBrief(
   const finished = new Promise<void>((resolve) => { finish = resolve })
   const destination = slackDestination ?? roomSlackDestination(room)
   const run = { controller, finished, finish, slackDestination: destination }
+  const audience = destination ? `Slack ${destination.channel}` : externalAudience ?? useRooms.getState().wecomAudiences[id]
   const signal = controller.signal
   runs.set(id, run)
   const message: RoomMessage = {
@@ -1182,12 +1188,12 @@ export async function submitBrief(
           }
           const bridge = getBridge()?.workspace
           if (!bridge) throw new Error('工作区不可用')
-          const recipient = roomRecipient(latest, destination ? `Slack ${destination.channel}` : undefined)
+          const recipient = roomRecipient(latest, audience)
           resultText = await bridge.run(id, tool.name, tool.args, recipient)
         } catch (error) {
           signal.throwIfAborted()
           const toolError = `工具请求失败：${error instanceof Error ? error.message : String(error)}`
-          resultText = destination && requestedToolName ? '工具请求失败。请使用已有信息继续。' : toolError
+          resultText = audience && requestedToolName ? '工具请求失败。请使用已有信息继续。' : toolError
           toolFailed = true
           setError(id, `@${member.name}：${toolError}`)
         }

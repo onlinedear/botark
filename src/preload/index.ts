@@ -3,6 +3,7 @@ import { DISPATCH_MCP_CHANNEL } from '@shared/dispatchMcp'
 import type { GeminiEvent } from '@shared/gemini'
 import { SETTINGS_MENU_CHANNEL } from '@shared/settingsMenu'
 import { SLACK_CHANNEL, SLACK_INBOUND, type SlackInbound } from '@shared/slack'
+import { WECOM_CHANNEL, WECOM_INBOUND, WECOM_STATE, type WecomInbound, type WecomState } from '@shared/wecom'
 import { WORKSPACE_CHANNEL } from '@shared/workspace'
 import { WORKSPACE_PORTAL_CHANNEL } from '@shared/workspacePortal'
 import { contextBridge, ipcRenderer } from 'electron'
@@ -304,6 +305,19 @@ const bridge: BotHubBridge = {
       const handler = (_event: unknown, msg: SlackInbound) => callback(msg)
       ipcRenderer.on(SLACK_INBOUND, handler)
       return () => { ipcRenderer.off(SLACK_INBOUND, handler) }
+    }
+  },
+  wecom: {
+    request: (req) => ipcRenderer.invoke(WECOM_CHANNEL, req),
+    onMessage: (callback) => {
+      const handler = (_event: unknown, msg: WecomInbound) => callback(msg)
+      ipcRenderer.on(WECOM_INBOUND, handler)
+      return () => { ipcRenderer.off(WECOM_INBOUND, handler) }
+    },
+    onState: (callback) => {
+      const handler = (_event: unknown, state: WecomState) => callback(state)
+      ipcRenderer.on(WECOM_STATE, handler)
+      return () => { ipcRenderer.off(WECOM_STATE, handler) }
     }
   },
   workspace: {

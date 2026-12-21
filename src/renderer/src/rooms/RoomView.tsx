@@ -9,6 +9,7 @@ import {
   ChevronRight,
   CircleHelp,
   Copy,
+  MessagesSquare,
   Pin,
   PinOff,
   Plus,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react'
 import { TranscriptSearchBar, TranscriptSearchButton } from '@/components/chat/TranscriptSearchBar'
 import { revealTranscriptRow } from '@/lib/transcriptFocus'
+import { WECOM_AUTHOR_PREFIX } from '@shared/wecom'
 import { focusRoomMessage, ROOM_FOCUS_EVENT, takeRoomMessageFocus } from './roomFocus'
 import { MarkdownText } from '@/components/chat/MarkdownText'
 import { MediaPreview } from '@/components/chat/MediaPreview'
@@ -493,11 +495,18 @@ const RoomMessageRow = memo(function RoomMessageRow({
 
   if (isHumanRoomMessage(message)) {
     const fromSlack = message.author.startsWith('Slack ')
+    const fromWecom = message.id.startsWith('wecom-') || message.author.startsWith(WECOM_AUTHOR_PREFIX)
     return (
       <div className="mx-auto flex w-full max-w-[780px] flex-col items-end gap-1 animate-veil-in">
         {fromSlack && (
           <span className="inline-flex items-center gap-1 px-1 text-[11px] text-ink-muted">
             <ArkSlackWeaveSvg className="size-3" /> {message.author.replace(/^Slack\s+/, '')}
+          </span>
+        )}
+        {fromWecom && (
+          <span className="inline-flex items-center gap-1 px-1 text-[11px] text-ink-muted">
+            <MessagesSquare className="size-3" />{' '}
+            {message.author.startsWith(WECOM_AUTHOR_PREFIX) ? message.author.slice(WECOM_AUTHOR_PREFIX.length) : desktopCopy('我（企业微信）', 'Me (WeCom)')}
           </span>
         )}
         <div className="max-w-[76%] rounded-[20px] bg-bubble-user px-4 py-2.5 text-[14px] leading-[22px] whitespace-pre-wrap break-words text-main">
@@ -715,7 +724,9 @@ export function RoomView({ id }: { id: string }) {
   const liveReply = useRooms((s) => s.liveReplies[id])
   const progress = useRooms((s) => s.turnProgress[id])
   const error = useRooms((s) => s.errors[id])
-  const audience = useRooms((s) => s.externalAudiences[id])
+  const audience = useRooms((s) => s.externalAudiences[id] ?? s.wecomAudiences[id])
+  const wecomLabel = useRooms((s) => s.wecomAudiences[id])?.slice(WECOM_AUTHOR_PREFIX.length)
+  const slackAudience = useRooms((s) => s.externalAudiences[id])
 
   const bots = useBotStore((s) => s.bots)
   const infoOpen = useBotStore((s) => s.infoPanelOpen)
@@ -862,7 +873,7 @@ export function RoomView({ id }: { id: string }) {
     : undefined
   const hermesAccount = room.members.find((m) => m.platform === 'hermes')?.accountId
   const slackDestination = roomSlackDestination(room)
-  const slackLabel = (slackDestination?.channel ?? room.slackChannel ?? audience?.replace(/^Slack\s+/, ''))?.trim()
+  const slackLabel = (slackDestination?.channel ?? room.slackChannel ?? slackAudience?.replace(/^Slack\s+/, ''))?.trim()
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -882,6 +893,14 @@ export function RoomView({ id }: { id: string }) {
             >
               <ArkSlackWeaveSvg className="size-3 text-accent-600" />
               <span className="truncate">{slackLabel}</span>
+            </span>
+          ) : wecomLabel ? (
+            <span
+              title={desktopCopy("已绑定企业微信 {0}", "Linked WeCom: {0}", [wecomLabel])}
+              className="hidden max-w-36 items-center gap-1 truncate rounded-full bg-hover px-2.5 py-1 text-[11.5px] text-ink-secondary lg:inline-flex"
+            >
+              <MessagesSquare className="size-3 text-accent-600" />
+              <span className="truncate">{wecomLabel}</span>
             </span>
           ) : null}
         </div>

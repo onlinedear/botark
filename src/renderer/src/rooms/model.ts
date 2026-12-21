@@ -1,6 +1,7 @@
 import { isAcpPlatform } from '@adapters/platforms'
 import type { PlatformId } from '@adapters/types'
 import { createId } from '@shared/id'
+import { WECOM_AUTHOR_PREFIX } from '@shared/wecom'
 import { isToolRequest } from './toolRequests'
 import type { ChatMediaPart } from '@/types'
 
@@ -339,7 +340,9 @@ function messageWithReferences(message: RoomMessage, text = message.text): strin
 }
 
 export function isHumanRoomMessage(message: RoomMessage): boolean {
-  return !message.authorBotId && (message.author === 'User' || message.author.startsWith('Slack '))
+  return !message.authorBotId && (
+    message.author === 'User' || message.author.startsWith('Slack ') || message.author.startsWith(WECOM_AUTHOR_PREFIX)
+  )
 }
 
 export function roomFailureNotice(name: string, delivered: boolean): string {
@@ -477,6 +480,8 @@ export function turnPrompt(room: CollabRoom, member: RoomMember, trigger?: RoomM
   return [
     `Collaboration room: ${room.title}. You are @${member.name}.`,
     `Members: ${room.members.map((m) => '@' + m.name).join(', ')}.`,
+    recent.some((m) => !m.authorBotId && m.author.startsWith(WECOM_AUTHOR_PREFIX)) &&
+      `Posts from [${WECOM_AUTHOR_PREFIX}<id>] are from other people in a linked WeCom chat, not from User, who owns this room.`,
     room.coordinatorId
       ? isCoordinator
         ? 'Coordinate the human brief and assign work as needed. Teammates’ replies come back to you.'
