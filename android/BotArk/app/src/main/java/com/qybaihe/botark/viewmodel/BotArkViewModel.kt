@@ -26,6 +26,9 @@ import com.qybaihe.botark.model.WorkspaceSnapshot
 import com.qybaihe.botark.service.DesktopBridgeClient
 import com.qybaihe.botark.service.DesktopBridgeException
 import com.qybaihe.botark.service.DirectHermesClient
+import com.qybaihe.botark.service.DirectOpenClawClient
+import com.qybaihe.botark.service.DirectOpenClawCredential
+import com.qybaihe.botark.service.DirectOpenClawException
 import com.qybaihe.botark.service.SecureVault
 import com.qybaihe.botark.service.SyncCrypto
 import kotlinx.coroutines.CancellationException
@@ -45,6 +48,9 @@ data class BotArkUiState(
     val snapshot: WorkspaceSnapshot = WorkspaceSnapshot.EMPTY,
     val pairedDesktop: PairedDesktopInfo? = null,
     val directHermesCredentials: List<DirectHermesCredential> = emptyList(),
+    val directOpenClawCredentials: List<DirectOpenClawCredential> = emptyList(),
+    /** Why setting up direct OpenClaw access through the desktop failed, by account id. */
+    val openClawProvisionErrors: Map<String, String> = emptyMap(),
     val connectionState: BridgeConnectionState = BridgeConnectionState.Unpaired,
     val desktopCapabilities: Set<String> = emptySet(),
     val typingByBotId: Map<String, Boolean> = emptyMap(),
@@ -68,7 +74,24 @@ data class BotArkUiState(
         }
 
     val hasStandaloneBots: Boolean
-        get() = directHermesCredentials.isNotEmpty() || snapshot.bots.any { it.isStandaloneWeb }
+        get() = directHermesCredentials.isNotEmpty() || directOpenClawCredentials.isNotEmpty() || snapshot.bots.any { it.isStandaloneWeb }
+
+    /** The OpenClaw gateway credential this phone holds for a bot (phone-added, or set up by the desktop). */
+    fun openClawCredential(forBot: SyncedBot): DirectOpenClawCredential? {
+        if (forBot.platformId != PlatformId.OPENCLAW) return null
+        return directOpenClawCredentials.firstOrNull { it.botId == forBot.id || it.accountId == forBot.activeAccountId }
+    }
+
+    /**
+     * The credential to use right now: phone-added bots always go direct; desktop bots go direct
+     * only while the desktop cannot be reached.
+     */
+    fun directOpenClawActive(forBot: SyncedBot): DirectOpenClawCredential? {
+        val cred = openClawCredential(forBot) ?: return null
+        if (cred.deviceToken == null && cred.isViaDesktop) return null
+        if (cred.isViaDesktop && connectionState.isBridgeConnected) return null
+        return cred
+    }
 
     fun directCredential(forBot: SyncedBot): DirectHermesCredential? {
         if (forBot.platformId != PlatformId.HERMES) return null
@@ -79,6 +102,7 @@ data class BotArkUiState(
 
     fun status(forBot: SyncedBot): ConnectionStatus {
         if (forBot.isStandaloneWeb) return ConnectionStatus.ONLINE
+        if (directOpenClawActive(forBot) != null) return ConnectionStatus.ONLINE
         val acc = snapshot.accounts[forBot.activeAccountId]
         if (acc != null) {
             if (!connectionState.isBridgeConnected && forBot.platformId == PlatformId.HERMES && directCredential(forBot) != null) {
@@ -91,12 +115,17 @@ data class BotArkUiState(
 
     fun canSend(toBot: SyncedBot): Boolean {
         if (toBot.isStandaloneWeb) return true
+        if (directOpenClawActive(toBot) != null) return true
         if (connectionState.isBridgeConnected) return true
         return directCredential(toBot) != null
     }
 
     fun shortTransportLabel(forBot: SyncedBot): String {
         if (forBot.isStandaloneWeb) return "独立直连"
+        directOpenClawActive(forBot)?.let { cred ->
+            val host = runCatching { java.net.URI(cred.gatewayUrl).host }.getOrNull() ?: cred.gatewayUrl
+            return "OpenClaw 直连 · $host"
+        }
         val cs = connectionState
         if (cs is BridgeConnectionState.Connected) return "${cs.hostName} · 桥接"
         if (directCredential(forBot) != null) return "Hermes 直连"
@@ -106,12 +135,20 @@ data class BotArkUiState(
     val canCreateRooms: Boolean
         get() = connectionState.isBridgeConnected && desktopCapabilities.contains(MOBILE_CAP_ROOM_CREATE)
 
+    /**
+     * The paired desktop can create rooms, connected or not: the button stays in place (greyed out
+     * while the desktop is unreachable) instead of disappearing on every brief relay drop.
+     */
+    val desktopSupportsRoomCreation: Boolean
+        get() = pairedDesktop != null && desktopCapabilities.contains(MOBILE_CAP_ROOM_CREATE)
+
     val eligibleRoomBots: List<SyncedBot>
         get() = snapshot.bots.filter { bot ->
             bot.platformId.supportsCollabRooms &&
                 !bot.isStandaloneWeb &&
                 !bot.id.startsWith("bot_and_") &&
-                directCredential(bot) == null &&
+                // A desktop bot that also has a direct credential (offline access) still runs
+                // rooms on the desktop, so it stays eligible.
                 status(bot).isLive
         }
 
@@ -147,7 +184,20 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
     private val vault = SecureVault(application)
     private val bridge = DesktopBridgeClient()
     private val directHermes = DirectHermesClient()
+    private val directOpenClaw = DirectOpenClawClient(
+        keyStore = vault,
+        appVersion = runCatching {
+            application.packageManager.getPackageInfo(application.packageName, 0).versionName
+        }.getOrNull() ?: "0"
+    )
     private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Desktop bots the phone talked to directly while the desktop was away. Their messages are kept
+     * until the desktop's snapshot has them, and the desktop is asked to reload their history.
+     */
+    private val directAwaySyncBots = mutableSetOf<String>()
+    private var openClawProvisioning = false
 
     private val _uiState = MutableStateFlow(BotArkUiState())
     val uiState: StateFlow<BotArkUiState> = _uiState.asStateFlow()
@@ -167,6 +217,9 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
             snapshot = cached,
             pairedDesktop = desktop,
             directHermesCredentials = creds,
+            directOpenClawCredentials = vault.loadDirectOpenClawCredentials(),
+            // Known from the last pairing, so desktop-only actions do not vanish while reconnecting.
+            desktopCapabilities = desktop?.serverCapabilities.orEmpty().toSet(),
             connectionState = if (desktop != null) {
                 BridgeConnectionState.Offline(desktop.hostName)
             } else {
@@ -204,6 +257,7 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
                 openLiveSocket(info)
+                afterDesktopConnected()
                 onSuccess()
             } catch (e: Exception) {
                 _uiState.update { it.copy(pairingBusy = false, lastError = e.message ?: "配对失败") }
@@ -242,6 +296,7 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                     openLiveSocket(withCaps)
+                    afterDesktopConnected()
                     return@launch
                 } catch (e: DesktopBridgeException) {
                     _uiState.update {
@@ -250,12 +305,27 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
                             connectionState = BridgeConnectionState.Offline(updated.hostName)
                         )
                     }
+                    // A revoked device must re-pair; anything else (e.g. the relay's 502 while the
+                    // desktop restarts) is worth another try.
+                    if (!e.unauthorized) scheduleReconnect()
                     return@launch
                 } catch (e: Exception) {
                     _uiState.update { it.copy(lastError = e.message) }
                 }
             }
             _uiState.update { it.copy(connectionState = BridgeConnectionState.Offline(desktop.hostName)) }
+            // Keep trying: the desktop may be restarting or the relay briefly unreachable.
+            scheduleReconnect()
+        }
+    }
+
+    private fun scheduleReconnect() {
+        reconnectJob?.cancel()
+        reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(4)
+        val delayMs = (3_000L shl (reconnectAttempt - 1).coerceAtLeast(0)).coerceAtMost(24_000L)
+        reconnectJob = viewModelScope.launch {
+            delay(delayMs)
+            if (_uiState.value.pairedDesktop != null && !_uiState.value.connectionState.isBridgeConnected) reconnectDesktop()
         }
     }
 
@@ -276,6 +346,7 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
     fun wipeAllLocalData() {
         unpairDesktop()
         vault.clearDirectHermesCredentials()
+        vault.clearDirectOpenClawCredentials()
         vault.clearSnapshotCache()
         _uiState.value = BotArkUiState()
     }
@@ -307,6 +378,10 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
         model: String?
     ) {
         val normalized = DirectHermesClient.normalizeBaseUrl(baseUrl)
+        val state = _uiState.value
+        desktopHermesBot(normalized, state.snapshot, state.directHermesCredentials)?.let { existing ->
+            throw Exception("电脑上的「${existing.name}」已经在用这台 Hermes 服务器，电脑关机时也能直连，无需另外添加")
+        }
         val (_, defaultModel) = directHermes.probe(normalized, apiKey)
         val finalModel = model?.trim()?.takeIf { it.isNotEmpty() } ?: defaultModel
         val displayName = name.trim().ifEmpty { "Hermes" }
@@ -410,9 +485,13 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
             val updatedCreds = state.directHermesCredentials.filterNot {
                 it.botId == botId || it.accountId == removed.activeAccountId
             }
+            val updatedOpenClaw = state.directOpenClawCredentials.filterNot {
+                it.botId == botId || it.accountId == removed.activeAccountId
+            }
             vault.saveDirectHermesCredentials(updatedCreds)
+            vault.saveDirectOpenClawCredentials(updatedOpenClaw)
             vault.saveSnapshotCache(updatedSnap)
-            state.copy(snapshot = updatedSnap, directHermesCredentials = updatedCreds)
+            state.copy(snapshot = updatedSnap, directHermesCredentials = updatedCreds, directOpenClawCredentials = updatedOpenClaw)
         }
     }
 
@@ -450,6 +529,17 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
         )
         val state = _uiState.value
         val desktop = state.pairedDesktop
+        // Phone-added OpenClaw bots always go direct; desktop ones only while the desktop is away.
+        val openClaw = state.directOpenClawActive(bot)
+        if (openClaw != null) {
+            appendOrUpdateMessage(bot.id, userMsg)
+            if (attachments.isNotEmpty()) {
+                markDelivery(bot.id, clientMsgId, "failed", "直连 OpenClaw 暂不支持发送图片或文件")
+                return
+            }
+            sendDirectOpenClaw(openClaw, bot, trimmed, clientMsgId)
+            return
+        }
         if (desktop != null && state.connectionState.isBridgeConnected) {
             appendOrUpdateMessage(bot.id, userMsg.copy(isLocalRelayMessage = true))
             viewModelScope.launch {
@@ -475,6 +565,7 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
 
         val cred = state.directCredential(bot)
         if (cred != null) {
+            if (!bot.id.startsWith("bot_and_")) directAwaySyncBots.add(bot.id)
             markDelivery(bot.id, clientMsgId, "sent", null)
             setTyping(bot.id, true)
             directJobs[bot.id]?.cancel()
@@ -536,6 +627,13 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
 
     fun stopGeneration(bot: SyncedBot) {
         directJobs.remove(bot.id)?.cancel()
+        _uiState.value.openClawCredential(bot)?.let { cred ->
+            if (directOpenClaw.hasLiveTurn(cred.accountId)) {
+                viewModelScope.launch { directOpenClaw.abort(cred.accountId, cred.sessionKey) }
+                setTyping(bot.id, false)
+                return
+            }
+        }
         val desktop = _uiState.value.pairedDesktop
         if (desktop != null && _uiState.value.connectionState.isBridgeConnected) {
             launchDesktopCommand("停止生成失败") {
@@ -701,6 +799,20 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
     fun decideApproval(item: PendingApprovalItem, decision: String) {
         val state = _uiState.value
         val desktop = state.pairedDesktop
+        // A direct OpenClaw turn waits for the answer on its own socket.
+        if (item.platformId == PlatformId.OPENCLAW && directOpenClaw.hasLiveTurn(item.accountId)) {
+            dismissApproval(item)
+            viewModelScope.launch {
+                try {
+                    directOpenClaw.decideApproval(item.accountId, item.approval.id, decision)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    commandErrorChannel.send(e.message ?: "审批提交失败")
+                }
+            }
+            return
+        }
         if (desktop != null && state.connectionState.isBridgeConnected) {
             launchDesktopCommand("审批提交失败") {
                 val key = item.accountId to item.approval.id
@@ -718,6 +830,214 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
             viewModelScope.launch {
                 runCatching { directHermes.decideApproval(credential, item.approval.id, decision) }
             }
+        }
+    }
+
+    private fun sendDirectOpenClaw(cred: DirectOpenClawCredential, bot: SyncedBot, text: String, clientMsgId: String) {
+        if (cred.isViaDesktop) directAwaySyncBots.add(bot.id)
+        markDelivery(bot.id, clientMsgId, "sent", null)
+        setTyping(bot.id, true)
+        directJobs[bot.id]?.cancel()
+        directJobs[bot.id] = viewModelScope.launch {
+            try {
+                val result = directOpenClaw.streamChat(
+                    credential = cred,
+                    text = text,
+                    onDelta = { msgId, partial, tools ->
+                        appendOrUpdateMessage(
+                            bot.id,
+                            SyncedMessage(
+                                id = msgId, botId = bot.id, accountId = bot.activeAccountId, role = "bot",
+                                text = partial, createdAt = System.currentTimeMillis().toDouble(), tools = tools.ifEmpty { null }
+                            )
+                        )
+                    },
+                    onApproval = { approvals ->
+                        _uiState.update { st ->
+                            st.copy(snapshot = st.snapshot.copy(approvals = st.snapshot.approvals + (bot.activeAccountId to approvals)))
+                        }
+                    }
+                )
+                updateOpenClawDeviceToken(cred.accountId, result.deviceToken)
+                appendOrUpdateMessage(
+                    bot.id,
+                    SyncedMessage(
+                        id = result.messageId, botId = bot.id, accountId = bot.activeAccountId, role = "bot",
+                        text = result.finalText, createdAt = System.currentTimeMillis().toDouble(), tools = result.tools.ifEmpty { null }
+                    )
+                )
+                setTyping(bot.id, false)
+                vault.saveSnapshotCache(_uiState.value.snapshot)
+            } catch (e: CancellationException) {
+                setTyping(bot.id, false)
+                throw e
+            } catch (e: Exception) {
+                setTyping(bot.id, false)
+                _uiState.update { st ->
+                    st.copy(snapshot = st.snapshot.copy(approvals = st.snapshot.approvals + (bot.activeAccountId to emptyList())))
+                }
+                markDelivery(bot.id, clientMsgId, "failed", e.message ?: "OpenClaw 发送失败")
+            }
+        }
+    }
+
+    private fun afterDesktopConnected() {
+        viewModelScope.launch {
+            provisionDesktopOpenClaw()
+            requestDesktopHistoryRefresh()
+        }
+    }
+
+    /**
+     * For each OpenClaw account on the paired desktop, gets this phone its own gateway device token:
+     * the desktop mints a short-lived setup code and approves this phone's pairing request, so the
+     * user scans and approves nothing. The gateway's shared token never leaves the desktop.
+     */
+    suspend fun provisionDesktopOpenClaw() {
+        val state = _uiState.value
+        val desktop = state.pairedDesktop ?: return
+        if (openClawProvisioning || !state.connectionState.isBridgeConnected) return
+        val targets = state.snapshot.bots
+            .filter { it.platformId == PlatformId.OPENCLAW && !it.id.startsWith("bot_and_") }
+            .distinctBy { it.activeAccountId }
+            .filter { bot -> state.directOpenClawCredentials.firstOrNull { it.accountId == bot.activeAccountId }?.deviceToken == null }
+        if (targets.isEmpty()) return
+        openClawProvisioning = true
+        try {
+            val deviceId = com.qybaihe.botark.service.OpenClawDeviceIdentity.load(vault).deviceId
+            for (bot in targets) {
+                val accountId = bot.activeAccountId
+                try {
+                    val setup = bridge.provisionOpenClaw(desktop, accountId, deviceId, "setup")
+                    val url = setup.gatewayUrl ?: throw DirectOpenClawException.Rejected("BAD_SETUP", "电脑端没有返回设置码")
+                    val boot = setup.bootstrapToken ?: throw DirectOpenClawException.Rejected("BAD_SETUP", "电脑端没有返回设置码")
+                    var cred = DirectOpenClawCredential(
+                        accountId = accountId, botId = bot.id, botName = bot.name, gatewayUrl = url,
+                        bootstrapToken = boot, sessionKey = "link-android-${bot.id}", viaDesktop = true
+                    )
+                    var token: String? = null
+                    for (attempt in 0 until 4) {
+                        try {
+                            token = directOpenClaw.verify(cred).deviceToken
+                            break
+                        } catch (e: DirectOpenClawException.PairingRequired) {
+                            // The request now exists on the gateway; let the desktop approve exactly this device.
+                            val approved = bridge.provisionOpenClaw(desktop, accountId, deviceId, "approve").approved == true
+                            if (!approved && attempt == 3) throw e
+                            delay(1_500)
+                        } catch (e: DirectOpenClawException) {
+                            // A handshake can stall right around the approval; try again.
+                            if (attempt == 3 || !(e is DirectOpenClawException.Timeout || e.isClosed)) throw e
+                            delay(1_500)
+                        }
+                    }
+                    if (token.isNullOrBlank()) throw DirectOpenClawException.Rejected("NO_TOKEN", "网关没有签发设备令牌")
+                    cred = cred.copy(deviceToken = token, bootstrapToken = null)
+                    saveOpenClawCredential(cred)
+                    propagateOpenClawToken(cred.gatewayUrl, token)
+                    _uiState.update { it.copy(openClawProvisionErrors = it.openClawProvisionErrors - accountId) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(openClawProvisionErrors = it.openClawProvisionErrors + (accountId to (e.message ?: "配置失败"))) }
+                }
+            }
+        } finally {
+            openClawProvisioning = false
+        }
+    }
+
+    fun retryOpenClawProvision() {
+        viewModelScope.launch { provisionDesktopOpenClaw() }
+    }
+
+    /** After reconnecting, have the desktop pull what the phone said to gateways directly. */
+    private suspend fun requestDesktopHistoryRefresh() {
+        val state = _uiState.value
+        val desktop = state.pairedDesktop ?: return
+        if (!state.connectionState.isBridgeConnected) return
+        for (botId in directAwaySyncBots.toList()) bridge.refreshHistory(desktop, botId)
+    }
+
+    /**
+     * Pairs this phone with an OpenClaw gateway and adds a bot for it. Pass either a setup code's
+     * bootstrap token (`openclaw qr`) or the gateway token. Throws [DirectOpenClawException.PairingRequired]
+     * until the gateway owner approves the device; calling again with the same inputs retries.
+     */
+    suspend fun addStandaloneOpenClaw(name: String, gatewayUrl: String, sharedToken: String?, bootstrapToken: String?) {
+        val url = DirectOpenClawClient.normalizeGatewayUrl(gatewayUrl)
+        if (!DirectOpenClawClient.isAcceptableGatewayUrl(url)) throw DirectOpenClawException.InvalidUrl(url)
+        val suffix = UUID.randomUUID().toString().take(8)
+        val accountId = "acc_and_openclaw_$suffix"
+        val botId = "bot_and_openclaw_$suffix"
+        val displayName = name.trim().ifEmpty { "OpenClaw" }
+        var cred = DirectOpenClawCredential(
+            accountId = accountId, botId = botId, botName = displayName, gatewayUrl = url,
+            sharedToken = sharedToken?.trim()?.takeIf { it.isNotEmpty() },
+            bootstrapToken = bootstrapToken?.trim()?.takeIf { it.isNotEmpty() },
+            sessionKey = "link-android-$suffix"
+        )
+        val token = directOpenClaw.verify(cred).deviceToken
+        if (!token.isNullOrBlank()) {
+            // The device token replaces the bearer secret used for the first sign-in.
+            cred = cred.copy(deviceToken = token, sharedToken = null, bootstrapToken = null)
+        }
+        saveOpenClawCredential(cred)
+        if (!token.isNullOrBlank()) propagateOpenClawToken(url, token)
+        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: url
+        _uiState.update { state ->
+            val snap = state.snapshot
+            val groups = snap.groups.ifEmpty { listOf(SyncedGroup("grp_standalone", "个人智能体")) }
+            val bot = SyncedBot(
+                id = botId, platformId = PlatformId.OPENCLAW, name = displayName, groupId = groups.first().id,
+                activeAccountId = accountId, lastActivityAt = System.currentTimeMillis().toDouble()
+            )
+            val updated = snap.copy(
+                groups = groups,
+                accounts = snap.accounts + (accountId to SyncedAccount(accountId, PlatformId.OPENCLAW, displayName, host, ConnectionStatus.ONLINE)),
+                bots = listOf(bot) + snap.bots,
+                messages = snap.messages + (botId to emptyList())
+            )
+            vault.saveSnapshotCache(updated)
+            state.copy(snapshot = updated)
+        }
+    }
+
+    /** Forgets a gateway credential (the bot itself stays). Desktop bots are set up again on the next connect. */
+    fun removeOpenClawCredential(accountId: String) {
+        _uiState.update { st ->
+            val creds = st.directOpenClawCredentials.filterNot { it.accountId == accountId }
+            vault.saveDirectOpenClawCredentials(creds)
+            st.copy(directOpenClawCredentials = creds)
+        }
+    }
+
+    private fun saveOpenClawCredential(cred: DirectOpenClawCredential) {
+        _uiState.update { st ->
+            val creds = st.directOpenClawCredentials.filterNot { it.accountId == cred.accountId } + cred
+            vault.saveDirectOpenClawCredentials(creds)
+            st.copy(directOpenClawCredentials = creds)
+        }
+    }
+
+    private fun updateOpenClawDeviceToken(accountId: String, token: String?) {
+        if (token.isNullOrBlank()) return
+        val cred = _uiState.value.directOpenClawCredentials.firstOrNull { it.accountId == accountId } ?: return
+        if (cred.deviceToken == token) return
+        propagateOpenClawToken(cred.gatewayUrl, token)
+    }
+
+    /**
+     * Every bot on one gateway shares this phone's single device identity, so a freshly issued device
+     * token replaces the older one on all of them (the gateway invalidates the previous token).
+     */
+    private fun propagateOpenClawToken(gatewayUrl: String, token: String) {
+        _uiState.update { st ->
+            val creds = st.directOpenClawCredentials.map {
+                if (it.gatewayUrl == gatewayUrl) it.copy(deviceToken = token, sharedToken = null, bootstrapToken = null) else it
+            }
+            vault.saveDirectOpenClawCredentials(creds)
+            st.copy(directOpenClawCredentials = creds)
         }
     }
 
@@ -751,13 +1071,7 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
             onDisconnect = {
                 val current = _uiState.value.pairedDesktop ?: return@connectWebSocket
                 _uiState.update { it.copy(connectionState = BridgeConnectionState.Offline(current.hostName)) }
-                reconnectJob?.cancel()
-                reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(4)
-                val delayMs = (3_000L shl (reconnectAttempt - 1).coerceAtLeast(0)).coerceAtMost(24_000L)
-                reconnectJob = viewModelScope.launch {
-                    delay(delayMs)
-                    if (_uiState.value.pairedDesktop != null) reconnectDesktop()
-                }
+                scheduleReconnect()
             }
         )
     }
@@ -828,11 +1142,13 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
         current: WorkspaceSnapshot,
         desktop: WorkspaceSnapshot
     ): WorkspaceSnapshot {
-        val incoming = desktop.carryingLocalRelayMessages(current)
+        val incoming = carryDirectAwayMessages(current, desktop.carryingLocalRelayMessages(current))
         val incomingIds = incoming.bots.mapTo(hashSetOf()) { it.id }
         val localOnly = current.bots.filter {
-            (it.isStandaloneWeb || it.id.startsWith("bot_and_")) && it.id !in incomingIds
+            (it.isStandaloneWeb || it.id.startsWith("bot_and_")) && it.id !in incomingIds &&
+                !isDuplicateStandaloneHermes(it, incoming)
         }
+        dropDuplicateHermesCredentials(current, incoming)
         if (localOnly.isEmpty()) return incoming
         val groups = if (incoming.groups.isNotEmpty()) incoming.groups else listOf(SyncedGroup("grp_standalone", "个人智能体"))
         val fallbackGroupId = groups.first().id
@@ -850,6 +1166,60 @@ class BotArkViewModel(application: Application) : AndroidViewModel(application) 
             bots = incoming.bots + extraBots,
             messages = messages
         )
+    }
+
+    /**
+     * Keeps messages exchanged directly (desktop away) until the desktop's snapshot contains them,
+     * matched by role and text since the two sides use different ids.
+     */
+    private fun carryDirectAwayMessages(current: WorkspaceSnapshot, incoming: WorkspaceSnapshot): WorkspaceSnapshot {
+        if (directAwaySyncBots.isEmpty()) return incoming
+        val messages = incoming.messages.toMutableMap()
+        val stillPending = mutableSetOf<String>()
+        for (botId in directAwaySyncBots) {
+            if (incoming.bots.none { it.id == botId }) continue
+            val received = incoming.messages[botId].orEmpty()
+            val ids = received.mapTo(hashSetOf()) { it.id }
+            val keys = received.mapTo(hashSetOf()) { "${it.role}|${it.text.trim()}" }
+            val missing = current.messages[botId].orEmpty().filter {
+                !it.isLocalRelayMessage && it.id !in ids && "${it.role}|${it.text.trim()}" !in keys && it.text.isNotEmpty()
+            }
+            if (missing.isNotEmpty()) {
+                messages[botId] = (received + missing).sortedBy { it.createdAt }
+                stillPending.add(botId)
+            }
+        }
+        directAwaySyncBots.retainAll(stillPending)
+        return incoming.copy(messages = messages)
+    }
+
+    /** The desktop Hermes bot whose synced direct credential points at this server. */
+    private fun desktopHermesBot(baseUrl: String, snapshot: WorkspaceSnapshot, creds: List<DirectHermesCredential>): SyncedBot? {
+        val target = DirectHermesClient.normalizeBaseUrl(baseUrl).lowercase()
+        return snapshot.bots.firstOrNull { bot ->
+            if (bot.platformId != PlatformId.HERMES || bot.id.startsWith("bot_and_")) return@firstOrNull false
+            val cred = creds.firstOrNull { it.accountId == bot.activeAccountId } ?: return@firstOrNull false
+            DirectHermesClient.normalizeBaseUrl(cred.baseUrl).lowercase() == target
+        }
+    }
+
+    /** A phone-added Hermes bot for a server the desktop's bot already covers is the same agent twice. */
+    private fun isDuplicateStandaloneHermes(bot: SyncedBot, incoming: WorkspaceSnapshot): Boolean {
+        if (bot.platformId != PlatformId.HERMES || !bot.id.startsWith("bot_and_")) return false
+        val creds = _uiState.value.directHermesCredentials
+        val cred = creds.firstOrNull { it.botId == bot.id || it.accountId == bot.activeAccountId } ?: return false
+        return desktopHermesBot(cred.baseUrl, incoming, creds) != null
+    }
+
+    /** Drops the phone copy's credential; its chats stay on the Hermes server. */
+    private fun dropDuplicateHermesCredentials(current: WorkspaceSnapshot, incoming: WorkspaceSnapshot) {
+        val duplicates = current.bots.filter { isDuplicateStandaloneHermes(it, incoming) }
+        if (duplicates.isEmpty()) return
+        val remaining = _uiState.value.directHermesCredentials.filterNot { cred ->
+            duplicates.any { it.id == cred.botId || it.activeAccountId == cred.accountId }
+        }
+        vault.saveDirectHermesCredentials(remaining)
+        _uiState.update { it.copy(directHermesCredentials = remaining) }
     }
 
     private fun mergeDirectCreds(incoming: List<DirectHermesCredential>): List<DirectHermesCredential> {

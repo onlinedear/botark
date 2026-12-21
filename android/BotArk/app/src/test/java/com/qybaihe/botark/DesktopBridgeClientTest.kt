@@ -26,24 +26,75 @@ class DesktopBridgeClientTest {
     @Test
     fun advertisesOrcaPlatformAndRoomCreateCapabilities() {
         // The desktop only syncs Orca entries and advertises room creation to capable clients.
-        assertEquals("caps=orca-platform-v1,room-create-v1", DesktopBridgeClient.CAPS_QUERY)
-        val bridge = bridgeResponding { 200 }
+        assertEquals("caps=orca-platform-v1,acp-platform-v1,openclaw-platform-v1,room-create-v1", DesktopBridgeClient.CAPS_QUERY)
+        val bridge = bridgeResponding(status = { 200 })
         assertEquals(
-            "http://127.0.0.1:19472/api/mobile/v1/pair?caps=orca-platform-v1,room-create-v1",
+            "http://127.0.0.1:19472/api/mobile/v1/pair?caps=orca-platform-v1,acp-platform-v1,openclaw-platform-v1,room-create-v1",
             bridge.pairUrl("127.0.0.1", 19472)
         )
         assertEquals(
-            "http://127.0.0.1:19472/api/mobile/v1/snapshot?caps=orca-platform-v1,room-create-v1",
+            "http://127.0.0.1:19472/api/mobile/v1/snapshot?caps=orca-platform-v1,acp-platform-v1,openclaw-platform-v1,room-create-v1",
             bridge.snapshotUrl(desktop)
         )
         assertEquals(
-            "ws://127.0.0.1:19472/api/mobile/v1/ws?token=test-token&caps=orca-platform-v1,room-create-v1",
+            "ws://127.0.0.1:19472/api/mobile/v1/ws?token=test-token&caps=orca-platform-v1,acp-platform-v1,openclaw-platform-v1,room-create-v1",
             bridge.webSocketUrl(desktop)
         )
         assertEquals(
             "http://127.0.0.1:19472/api/mobile/v1/rooms",
             bridge.createRoomUrl(desktop)
         )
+    }
+
+    @Test
+    fun reachesHttpsRelayOriginsOverTlsWithoutTheLanPort() {
+        val caps = "caps=orca-platform-v1,acp-platform-v1,openclaw-platform-v1,room-create-v1"
+        val relay = desktop.copy(activeHost = "https://link.example.com")
+        val bridge = bridgeResponding(status = { 200 })
+        assertTrue(DesktopBridgeClient.isRelayOrigin("HTTPS://link.example.com"))
+        assertEquals("https://link.example.com/api/mobile/v1/snapshot?$caps", bridge.snapshotUrl(relay))
+        assertEquals("wss://link.example.com/api/mobile/v1/ws?token=test-token&$caps", bridge.webSocketUrl(relay))
+        assertEquals(
+            "https://link.example.com/api/mobile/v1/bots/bot%2Fone/refresh-history",
+            bridge.commandUrl(relay, "bots", "bot/one", "refresh-history").toString()
+        )
+        assertEquals("https://link.example.com", DesktopBridgeClient.displayEndpoint("https://link.example.com", 19472))
+        assertEquals("10.0.0.2:19472", DesktopBridgeClient.displayEndpoint("10.0.0.2", 19472))
+        assertEquals("http://10.0.0.2:19472/api/mobile/v1/rooms", bridge.createRoomUrl(desktop.copy(activeHost = "10.0.0.2")))
+    }
+
+    @Test
+    fun asksTheDesktopToProvisionOpenClawAndRefreshHistory() {
+        val phone = "a".repeat(64)
+        val bridge = bridgeResponding(
+            status = { 200 },
+            responseBody = { request ->
+                if (request.url.encodedPath.endsWith("/openclaw/provision")) {
+                    """{"ok":true,"action":"setup","gatewayUrl":"wss://gw/oc","bootstrapToken":"boot"}"""
+                } else {
+                    """{"ok":true}"""
+                }
+            }
+        )
+        runBlocking {
+            val setup = bridge.provisionOpenClaw(desktop, "acc_oc", phone, "setup")
+            assertEquals("wss://gw/oc", setup.gatewayUrl)
+            assertEquals("boot", setup.bootstrapToken)
+            assertTrue(bridge.refreshHistory(desktop, "bot_1"))
+        }
+        val provision = commands.first { it.url.encodedPath.endsWith("/openclaw/provision") }
+        assertEquals("Bearer test-token", provision.header("Authorization"))
+        assertEquals("""{"accountId":"acc_oc","deviceId":"$phone","action":"setup"}""", bodyOf(provision))
+        assertTrue(commands.any { it.url.encodedPath == "/api/mobile/v1/bots/bot_1/refresh-history" })
+
+        val refused = bridgeResponding(
+            status = { 403 },
+            responseBody = { """{"ok":false,"message":"Direct access is turned off on the desktop"}""" }
+        )
+        val error = assertThrows(DesktopBridgeException::class.java) {
+            runBlocking { refused.provisionOpenClaw(desktop, "acc_oc", phone, "setup") }
+        }
+        assertEquals("Direct access is turned off on the desktop", error.message)
     }
 
     private val commands = mutableListOf<Request>()
@@ -64,7 +115,7 @@ class DesktopBridgeClientTest {
         val newSession = "/api/mobile/v1/bots/bot%2Fone/new-session"
         val approve = "/api/mobile/v1/approvals/account%2Fone/request%23two"
         val paths = listOf(send, stop, newSession, approve)
-        val bridge = bridgeResponding { request -> if (request.url.encodedPath in paths) 200 else 404 }
+        val bridge = bridgeResponding(status = { request -> if (request.url.encodedPath in paths) 200 else 404 })
 
         runBlocking {
             bridge.sendMessage(desktop, "bot/one", "Hello", "client-1")
@@ -88,7 +139,7 @@ class DesktopBridgeClientTest {
 
     @Test
     fun postsAttachmentsInSendMessageBody() {
-        val bridge = bridgeResponding { 200 }
+        val bridge = bridgeResponding(status = { 200 })
         val att = MobileOutboundAttachment(
             name = "dog.png",
             mimeType = "image/png",
@@ -111,7 +162,7 @@ class DesktopBridgeClientTest {
 
     @Test
     fun reportsRejectedStopAndNewSessionCommands() {
-        val bridge = bridgeResponding { request -> if (request.url.encodedPath.endsWith("/stop")) 401 else 503 }
+        val bridge = bridgeResponding(status = { request -> if (request.url.encodedPath.endsWith("/stop")) 401 else 503 })
 
         val stopError = assertThrows(DesktopBridgeException::class.java) {
             runBlocking { bridge.stopGeneration(desktop, "bot") }

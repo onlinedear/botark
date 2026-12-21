@@ -44,6 +44,7 @@ describe('openclaw phone provisioning', () => {
     expect(findApprovableRequest({ pending: [pending({ deviceId: 'b'.repeat(64) })] }, PHONE)).toBeUndefined()
     expect(findApprovableRequest({ pending: [pending({ scopes: ['operator.admin'] })] }, PHONE)).toBeUndefined()
     expect(findApprovableRequest({ pending: [pending({ roles: ['operator', 'node'] })] }, PHONE)).toBeUndefined()
+    expect(findApprovableRequest({ pending: [pending({ clientId: 'openclaw-android' })] }, PHONE)?.requestId).toBe('req-1')
     expect(findApprovableRequest({ pending: [pending({ clientId: 'cli' })] }, PHONE)).toBeUndefined()
     expect(findApprovableRequest(null, PHONE)).toBeUndefined()
   })

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qybaihe.botark.model.PlatformId
+import com.qybaihe.botark.model.SyncedBot
 import com.qybaihe.botark.ui.components.PlatformIcon
 import com.qybaihe.botark.ui.theme.ArkColors
 import com.qybaihe.botark.ui.theme.ArkMonoFamily
@@ -66,6 +67,9 @@ fun SyncSettingsScreen(
     onReconnect: () -> Unit,
     onUnpair: () -> Unit,
     onOpenAddHermes: () -> Unit,
+    onOpenAddOpenClaw: () -> Unit = {},
+    onRetryOpenClaw: () -> Unit = {},
+    onRemoveOpenClaw: (SyncedBot) -> Unit = {},
     onImportBundle: (ByteArray, String) -> Result<Int>,
     onWipeAll: () -> Unit
 ) {
@@ -185,7 +189,7 @@ fun SyncSettingsScreen(
                                     modifier = Modifier.padding(top = 2.dp)
                                 )
                                 Text(
-                                    text = "${desktop.activeHost}:${desktop.port} · ${desktop.fingerprint}",
+                                    text = "${com.qybaihe.botark.service.DesktopBridgeClient.displayEndpoint(desktop.activeHost, desktop.port)} · ${desktop.fingerprint}",
                                     fontSize = 11.sp,
                                     fontFamily = ArkMonoFamily,
                                     color = Color.White.copy(alpha = 0.62f),
@@ -385,6 +389,103 @@ fun SyncSettingsScreen(
                             Icon(Icons.Rounded.Add, contentDescription = null, tint = palette.onInk, modifier = Modifier.size(14.dp))
                         }
                         Text("添加独立 Hermes 服务器", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
+                    }
+                }
+            }
+
+            // Section 4: OpenClaw direct access (desktop-provisioned or phone-added)
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                SectionTitle("OpenClaw 脱机直连")
+                val cardShape = RoundedCornerShape(17.dp)
+                val openClawBots = state.snapshot.bots.filter { it.platformId == PlatformId.OPENCLAW }.distinctBy { it.activeAccountId }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(5.dp, cardShape, ambientColor = Color.Black.copy(alpha = 0.05f))
+                        .clip(cardShape)
+                        .background(palette.surface)
+                        .border(0.8.dp, palette.hairline, cardShape)
+                ) {
+                    openClawBots.forEach { bot ->
+                        val cred = state.openClawCredential(bot)
+                        val failure = state.openClawProvisionErrors[bot.activeAccountId]
+                        val phoneOnly = bot.id.startsWith("bot_and_")
+                        val (label, tone) = when {
+                            phoneOnly && cred != null -> "直连" to palette.emerald
+                            cred?.deviceToken != null -> "电脑 + 直连" to palette.emerald
+                            failure != null -> "失败" to palette.rose
+                            else -> "未配置" to palette.textTertiary
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 13.dp, vertical = 11.dp)
+                        ) {
+                            PlatformIcon(PlatformId.OPENCLAW, size = 24.dp)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(bot.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+                                Text(
+                                    text = failure ?: cred?.gatewayUrl ?: "连上电脑后自动配置",
+                                    fontSize = 10.5.sp,
+                                    fontFamily = ArkMonoFamily,
+                                    color = if (failure != null) palette.rose else palette.textSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (failure != null && !phoneOnly) {
+                                    Text(
+                                        "通过电脑重新配置",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = palette.accent,
+                                        modifier = Modifier.clickable(onClick = onRetryOpenClaw)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = label,
+                                fontSize = 10.sp,
+                                fontFamily = ArkMonoFamily,
+                                color = tone,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(tone.copy(alpha = 0.11f))
+                                    .padding(horizontal = 8.dp, vertical = 3.5.dp)
+                            )
+                            if (cred != null) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = if (phoneOnly) "删除这个 OpenClaw" else "删除这台手机的设备令牌",
+                                    tint = palette.textTertiary,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable { onRemoveOpenClaw(bot) }
+                                )
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.6.dp, color = palette.hairline, modifier = Modifier.padding(start = 47.dp))
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenAddOpenClaw)
+                            .padding(horizontal = 13.dp, vertical = 11.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(palette.ink)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = palette.onInk, modifier = Modifier.size(14.dp))
+                        }
+                        Text("添加 OpenClaw 网关", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
                     }
                 }
             }

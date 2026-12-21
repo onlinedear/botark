@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -77,7 +78,8 @@ fun BotListScreen(
     onOpenScanner: () -> Unit,
     onOpenAddPicker: () -> Unit,
     onPickPlatform: (PlatformId) -> Unit,
-    onReconnect: () -> Unit
+    onReconnect: () -> Unit,
+    onOpenSettings: () -> Unit = {}
 ) {
     val palette = ArkColors.current
     var selectedPlatform by remember { mutableStateOf<PlatformId?>(null) }
@@ -136,6 +138,24 @@ fun BotListScreen(
 
                 Spacer(Modifier.weight(1f))
 
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .shadow(4.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.08f))
+                        .clip(CircleShape)
+                        .background(palette.surface)
+                        .border(0.8.dp, palette.hairline, CircleShape)
+                        .clickable(onClick = onOpenSettings)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "设置",
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier

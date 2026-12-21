@@ -122,10 +122,25 @@ class DirectHermesClient {
         }
     }
 
+    /**
+     * Hermes refuses a title another session already uses (HTTP 400 `invalid_title`), e.g. a second
+     * "hello". The title is cosmetic, so retry without one instead of dropping out of the session API.
+     */
     private fun createSession(base: String, apiKey: String?, title: String, model: String?): Pair<Int, String?> {
+        val first = createSessionOnce(base, apiKey, title, model)
+        return if (first.first == 400 && first.second == null && first.third == "invalid_title") {
+            val retry = createSessionOnce(base, apiKey, null, model)
+            retry.first to retry.second
+        } else {
+            first.first to first.second
+        }
+    }
+
+    /** (HTTP status, session id, error code). */
+    private fun createSessionOnce(base: String, apiKey: String?, title: String?, model: String?): Triple<Int, String?, String?> {
         val body = buildJsonObject {
             put("source", "api_server")
-            put("title", title.take(60))
+            title?.trim()?.takeIf { it.isNotEmpty() }?.let { put("title", it.take(60)) }
             if (!model.isNullOrBlank() && model != "hermes-agent") put("model", model)
         }.toString()
         val req = Request.Builder()
@@ -134,11 +149,14 @@ class DirectHermesClient {
             .post(body.toRequestBody(jsonMedia))
             .build()
         return client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@use resp.code to null
             val obj = runCatching { json.decodeFromString<JsonObject>(resp.body?.string().orEmpty()) }.getOrNull()
+            if (!resp.isSuccessful) {
+                val code = runCatching { obj?.get("error")?.jsonObject?.get("code")?.jsonPrimitive?.contentOrNull }.getOrNull()
+                return@use Triple(resp.code, null, code)
+            }
             val id = obj?.get("session")?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
                 ?: obj?.get("id")?.jsonPrimitive?.contentOrNull
-            resp.code to id
+            Triple(resp.code, id, null)
         }
     }
 

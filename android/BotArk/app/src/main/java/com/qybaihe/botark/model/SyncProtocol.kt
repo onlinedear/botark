@@ -35,7 +35,24 @@ enum class PlatformId(
     CUE("cue", "Cue (Manus)", "Cue"),
 
     @SerialName("orca")
-    ORCA("orca", "Orca", "Orca");
+    ORCA("orca", "Orca", "Orca"),
+
+    @SerialName("kiro")
+    KIRO("kiro", "Kiro CLI", "Kiro"),
+
+    @SerialName("claude-code")
+    CLAUDE_CODE("claude-code", "Claude Code", "Claude"),
+
+    @SerialName("openclaw")
+    OPENCLAW("openclaw", "OpenClaw", "OpenClaw");
+
+    /**
+     * Agents that run on the paired computer (Orca, and Kiro CLI / Claude Code over ACP):
+     * the phone relays messages and approvals and never offers them for on-device sign-in.
+     * OpenClaw is not one of them: its gateway can be reached from the phone directly.
+     */
+    val isDesktopRelayOnly: Boolean
+        get() = this == ORCA || this == KIRO || this == CLAUDE_CODE
 
     val supportsQuickNewSession: Boolean
         get() = this == META_MUSE || this == GROK || this == HERMES || this == ANTIGRAVITY
@@ -53,6 +70,9 @@ enum class PlatformId(
             CUE -> "https://cue.im"
             HERMES -> ""
             ORCA -> "https://orca.dev/docs/bots"
+            KIRO -> "https://kiro.dev"
+            CLAUDE_CODE -> "https://claude.com/product/claude-code"
+            OPENCLAW -> "https://docs.openclaw.ai"
         }
 
     val standaloneSubtitle: String
@@ -65,13 +85,15 @@ enum class PlatformId(
             CUE -> "Manus Cue 个人智能体"
             HERMES -> "开源 SSE 网关"
             ORCA -> "本机 / 配对主机 Orca Bot"
+            KIRO, CLAUDE_CODE -> "运行在你的电脑上"
+            OPENCLAW -> "自托管 Agent 网关"
         }
 
     val standaloneTag: String
         get() = when (this) {
-            HERMES -> "原生直连"
-            // Orca is configured on the desktop and only synced to the phone.
-            ORCA -> "桌面同步"
+            HERMES, OPENCLAW -> "原生直连"
+            // Configured on the desktop and only synced to the phone.
+            ORCA, KIRO, CLAUDE_CODE -> "桌面同步"
             else -> "独立登录"
         }
 
@@ -80,7 +102,7 @@ enum class PlatformId(
         // Orca accounts are configured on the desktop; the phone displays and
         // chats with synced Orca bots through the desktop bridge.
         val pickerOrder: List<PlatformId> = listOf(
-            ANTIGRAVITY, META_MUSE, GROK, DOT, HARK, CUE, HERMES
+            ANTIGRAVITY, META_MUSE, GROK, DOT, HARK, CUE, HERMES, OPENCLAW
         )
     }
 }
@@ -185,8 +207,41 @@ data class SyncedApproval(
     val approvalType: String? = null,
     val host: String? = null,
     val decisionOptions: List<String>? = null,
-    val reason: String? = null
-)
+    val reason: String? = null,
+    /** The agent's own wording for a decision (e.g. Claude Code's "allow all edits"); older desktops omit it. */
+    val decisionLabels: Map<String, String>? = null
+) {
+    data class Choice(val decision: String, val label: String) {
+        val isDeny: Boolean get() = decision.startsWith("deny")
+    }
+
+    /**
+     * Buttons for an ACP agent's request (Kiro CLI, Claude Code, OpenClaw), built from the
+     * decisions that request actually offers. Null for every other approval, which keeps its
+     * fixed Allow / This Session / Deny row.
+     */
+    val acpChoices: List<Choice>?
+        get() {
+            if (approvalType != "acp_permission") return null
+            val options = decisionOptions?.takeIf { it.isNotEmpty() } ?: return null
+            return options.filter { it in ACP_DECISION_ORDER }
+                .sortedBy { ACP_DECISION_ORDER.indexOf(it) }
+                .map { decision ->
+                    val custom = decisionLabels?.get(decision)?.trim()?.takeIf { it.isNotEmpty() }
+                    Choice(decision, custom ?: when (decision) {
+                        "allow_once" -> "允许"
+                        "allow_session" -> "本次会话"
+                        "allow_always" -> "始终允许"
+                        "deny_always" -> "始终拒绝"
+                        else -> "拒绝"
+                    })
+                }
+        }
+
+    companion object {
+        private val ACP_DECISION_ORDER = listOf("allow_once", "allow_session", "allow_always", "deny", "deny_always")
+    }
+}
 
 @Serializable
 data class SyncedRoomMember(
@@ -219,7 +274,7 @@ data class SyncedRoomMessage(
     @Transient val isLocalRelayMessage: Boolean = false
 ) {
     val isUser: Boolean
-        get() = authorBotId == null && (author == "User" || author.startsWith("Slack "))
+        get() = authorBotId == null && (author == "User" || author.startsWith("Slack ") || author.startsWith("企业微信 "))
 }
 
 @Serializable

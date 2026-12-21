@@ -175,7 +175,7 @@ fun RoomsScreen(
                     animated = state.connectionState.isBridgeConnected
                 )
                 Spacer(Modifier.weight(1f))
-                if (state.canCreateRooms) {
+                if (state.desktopSupportsRoomCreation) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -183,12 +183,12 @@ fun RoomsScreen(
                             .clip(CircleShape)
                             .background(palette.surface)
                             .border(0.8.dp, palette.hairline, CircleShape)
-                            .clickable { onOpenCreateRoom() }
+                            .clickable(enabled = state.canCreateRooms) { onOpenCreateRoom() }
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "新建协作群",
-                            tint = palette.textPrimary,
+                            tint = if (state.canCreateRooms) palette.textPrimary else palette.textTertiary,
                             modifier = Modifier.size(17.dp)
                         )
                     }

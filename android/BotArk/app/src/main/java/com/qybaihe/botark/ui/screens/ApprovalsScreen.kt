@@ -144,13 +144,7 @@ fun ApprovalsScreen(
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                            ApprovalActionPill("允许", palette.ink, palette.onInk) { onDecide(item, "allow_once") }
-                            ApprovalActionPill("本次会话", palette.subtleFill, palette.textPrimary) { onDecide(item, "allow_session") }
-                            ApprovalActionPill("始终", palette.subtleFill, palette.textPrimary) { onDecide(item, "allow_always") }
-                            Spacer(Modifier.weight(1f))
-                            ApprovalActionPill("拒绝", palette.rose.copy(alpha = 0.10f), palette.rose) { onDecide(item, "deny") }
-                        }
+                        ApprovalDecisionRow(item.approval, includeAlways = true) { decision -> onDecide(item, decision) }
                     }
                 }
             }

@@ -27,6 +27,8 @@ export type OpenClawProvisionResult =
 
 /** Scopes a phone may hold; anything wider is not approved on its behalf. */
 const PHONE_SCOPES = new Set(['operator.read', 'operator.write', 'operator.approvals'])
+/** Link's phone apps, as they identify themselves to the gateway. */
+const PHONE_CLIENT_IDS = new Set(['openclaw-ios', 'openclaw-android'])
 
 export type GatewayCall = (account: StoredAcpAccount, method: string, params: Record<string, unknown>) => Promise<unknown>
 
@@ -93,7 +95,7 @@ export function findApprovableRequest(list: unknown, deviceId: string): PendingR
   const pending = (list as { pending?: PendingRequest[] } | null)?.pending ?? []
   return pending.find((p) => {
     if (p.deviceId !== deviceId || !p.requestId) return false
-    if ((p as { clientId?: string }).clientId !== 'openclaw-ios') return false
+    if (!PHONE_CLIENT_IDS.has((p as { clientId?: string }).clientId ?? '')) return false
     const roles = p.roles ?? (p.role ? [p.role] : [])
     if (roles.some((r) => r !== 'operator')) return false
     const scopes = p.scopes ?? p.requestedScopes ?? []

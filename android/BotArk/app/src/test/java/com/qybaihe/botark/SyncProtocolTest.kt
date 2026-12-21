@@ -12,6 +12,7 @@ import com.qybaihe.botark.model.PairedDesktopInfo
 import com.qybaihe.botark.model.PairingPayload
 import com.qybaihe.botark.model.PlatformId
 import com.qybaihe.botark.model.RoomCreateRequestTracker
+import com.qybaihe.botark.model.SyncedApproval
 import com.qybaihe.botark.model.SyncedAccount
 import com.qybaihe.botark.model.SyncedBot
 import com.qybaihe.botark.model.SyncedMessage
@@ -35,6 +36,47 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncProtocolTest {
+    @Test
+    fun decodesAcpAndOpenClawBotsAndKeepsThemOutOfThePhoneSignInPicker() {
+        val snapshot = Json { ignoreUnknownKeys = true }.decodeFromString<WorkspaceSnapshot>(
+            """{"bots":[
+              {"id":"k","platformId":"kiro","name":"Kiro CLI","activeAccountId":"a1"},
+              {"id":"c","platformId":"claude-code","name":"Claude Code","activeAccountId":"a2"},
+              {"id":"o","platformId":"openclaw","name":"OpenClaw","activeAccountId":"a3"}]}"""
+        )
+        assertEquals(listOf(PlatformId.KIRO, PlatformId.CLAUDE_CODE, PlatformId.OPENCLAW), snapshot.bots.map { it.platformId })
+        assertTrue(PlatformId.KIRO.isDesktopRelayOnly && PlatformId.CLAUDE_CODE.isDesktopRelayOnly && PlatformId.ORCA.isDesktopRelayOnly)
+        assertFalse(PlatformId.OPENCLAW.isDesktopRelayOnly)
+        assertFalse(PlatformId.pickerOrder.any { it.isDesktopRelayOnly })
+        assertTrue(PlatformId.OPENCLAW in PlatformId.pickerOrder)
+    }
+
+    @Test
+    fun acpApprovalsShowTheAgentsOwnOptionsInOrder() {
+        val approval = SyncedApproval(
+            id = "p1",
+            title = "Claude Code wants to write a file",
+            approvalType = "acp_permission",
+            decisionOptions = listOf("deny", "allow_always", "allow_once", "unknown"),
+            decisionLabels = mapOf("allow_always" to "Yes, allow all edits during this session")
+        )
+        val choices = approval.acpChoices!!
+        assertEquals(listOf("allow_once", "allow_always", "deny"), choices.map { it.decision })
+        assertEquals(listOf("允许", "Yes, allow all edits during this session", "拒绝"), choices.map { it.label })
+        assertTrue(choices.last().isDeny)
+        // Everything else keeps the fixed button row.
+        assertNull(approval.copy(approvalType = "hermes_command").acpChoices)
+        assertNull(approval.copy(decisionOptions = emptyList()).acpChoices)
+    }
+
+    @Test
+    fun roomMessagesFromSlackAndWecomCountAsHumanPosts() {
+        assertTrue(SyncedRoomMessage(id = "1", author = "企业微信 zhangsan").isUser)
+        assertTrue(SyncedRoomMessage(id = "2", author = "Slack U1").isUser)
+        assertTrue(SyncedRoomMessage(id = "3", author = "User").isUser)
+        assertFalse(SyncedRoomMessage(id = "4", author = "企业微信 zhangsan", authorBotId = "bot").isUser)
+    }
+
     @Test
     fun desktopSnapshotReconcilesOptimisticSendById() {
         val bot = SyncedBot("bot", PlatformId.HERMES, "Fixture", activeAccountId = "account", activeSessionId = "session")
@@ -297,12 +339,27 @@ class SyncProtocolTest {
             connectedState.copy(connectionState = BridgeConnectionState.Offline("Mac")).canCreateRooms
         )
 
-        val hermesBot = SyncedBot("bot_hermes", PlatformId.HERMES, "Phone Hermes", activeAccountId = "acc_hermes")
+        // A desktop bot with an offline credential still runs rooms on the desktop; a phone-added one cannot.
+        val desktopHermes = SyncedBot("bot_hermes", PlatformId.HERMES, "US VPS", activeAccountId = "acc_hermes")
+        val phoneHermes = SyncedBot("bot_and_hermes_1", PlatformId.HERMES, "Phone Hermes", activeAccountId = "acc_and_hermes_1")
         val withDirectCred = connectedState.copy(
-            snapshot = snapshot.copy(bots = listOf(hermesBot)),
-            directHermesCredentials = listOf(DirectHermesCredential(accountId = "acc_hermes", baseUrl = "http://127.0.0.1:8642"))
+            snapshot = snapshot.copy(
+                bots = listOf(desktopHermes, phoneHermes),
+                accounts = mapOf("acc_hermes" to SyncedAccount("acc_hermes", PlatformId.HERMES, status = ConnectionStatus.ONLINE))
+            ),
+            directHermesCredentials = listOf(
+                DirectHermesCredential(accountId = "acc_hermes", baseUrl = "http://127.0.0.1:8642"),
+                DirectHermesCredential(accountId = "acc_and_hermes_1", baseUrl = "http://127.0.0.1:8642")
+            )
         )
-        assertTrue(withDirectCred.eligibleRoomBots.isEmpty())
+        assertEquals(listOf("bot_hermes"), withDirectCred.eligibleRoomBots.map { it.id })
+        // The button stays (greyed) while the desktop is briefly unreachable.
+        val paired = connectedState.copy(
+            pairedDesktop = PairedDesktopInfo("d", "t", "Mac", "127.0.0.1", listOf("127.0.0.1"), 19472, "fp", 0.0),
+            connectionState = BridgeConnectionState.Offline("Mac")
+        )
+        assertTrue(paired.desktopSupportsRoomCreation)
+        assertFalse(paired.canCreateRooms)
 
         assertNotNull(BotArkUiState.validateRoomCreation("", "", listOf("b1"), 8))
         assertNotNull(BotArkUiState.validateRoomCreation("", "", listOf("b1", "b2", "b3", "b4", "b5", "b6", "b7"), 8))

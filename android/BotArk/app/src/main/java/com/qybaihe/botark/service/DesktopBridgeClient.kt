@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -66,6 +67,20 @@ private data class SnapshotApiResponse(
 @Serializable
 private data class DesktopCommandResponse(val messageId: String? = null, val message: String? = null)
 
+@Serializable
+private data class OpenClawProvisionBody(val accountId: String, val deviceId: String, val action: String)
+
+@Serializable
+data class OpenClawProvisionResponse(
+    val ok: Boolean = false,
+    val message: String? = null,
+    val action: String? = null,
+    val gatewayUrl: String? = null,
+    val bootstrapToken: String? = null,
+    val expiresAtMs: Double? = null,
+    val approved: Boolean? = null
+)
+
 class DesktopBridgeClient internal constructor(private val client: OkHttpClient) {
     constructor() : this(
         OkHttpClient.Builder()
@@ -79,10 +94,29 @@ class DesktopBridgeClient internal constructor(private val client: OkHttpClient)
         /**
          * Advertised to the desktop:
          * - `orca-platform-v1`: this build can decode Orca bots/accounts/room members.
+         * - `acp-platform-v1`: decodes "kiro" and "claude-code" (ACP agents on the desktop;
+         *   the phone relays messages and approval decisions).
+         * - `openclaw-platform-v1`: decodes "openclaw" bots, relayed the same way.
          * - `room-create-v1`: this build can create collaboration rooms when the
          *   desktop echoes the capability back.
          */
-        const val CAPS_QUERY = "caps=orca-platform-v1,room-create-v1"
+        const val CAPS_QUERY = "caps=orca-platform-v1,acp-platform-v1,openclaw-platform-v1,room-create-v1"
+
+        /**
+         * A pairing host is a bare LAN/Tailscale IP (reached as `http://<ip>:<port>`) or a full
+         * `https://` relay origin advertised by the desktop, which carries its own port.
+         */
+        fun isRelayOrigin(host: String): Boolean = host.lowercase().startsWith("https://")
+
+        fun origin(host: String, port: Int): String =
+            if (isRelayOrigin(host)) host.trimEnd('/') else "http://$host:$port"
+
+        fun wsOrigin(host: String, port: Int): String =
+            if (isRelayOrigin(host)) "wss://" + host.trimEnd('/').substring("https://".length) else "ws://$host:$port"
+
+        /** Human-readable endpoint for settings screens. */
+        fun displayEndpoint(host: String, port: Int): String =
+            if (isRelayOrigin(host)) host else "$host:$port"
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -92,6 +126,18 @@ class DesktopBridgeClient internal constructor(private val client: OkHttpClient)
         .connectTimeout(2500, TimeUnit.MILLISECONDS)
         .readTimeout(2500, TimeUnit.MILLISECONDS)
         .build()
+
+    /**
+     * A LAN host answers in milliseconds; an https relay goes phone -> server -> SSH tunnel ->
+     * computer and back, which takes 1-13 s from China to a US server.
+     */
+    private val relayProbeClient = probeClient.newBuilder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    /** The desktop talks to the OpenClaw gateway on our behalf, which can take a while. */
+    private val provisionClient = client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
 
     @Volatile
     private var activeSocket: WebSocket? = null
@@ -104,11 +150,11 @@ class DesktopBridgeClient internal constructor(private val client: OkHttpClient)
         val deferred = candidates.map { host ->
             async(Dispatchers.IO) {
                 val req = Request.Builder()
-                    .url("http://$host:$port/api/mobile/v1/ping")
+                    .url("${origin(host, port)}/api/mobile/v1/ping")
                     .get()
                     .build()
                 runCatching {
-                    probeClient.newCall(req).execute().use { resp ->
+                    (if (isRelayOrigin(host)) relayProbeClient else probeClient).newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use null
                         val body = resp.body?.string().orEmpty()
                         val obj = json.decodeFromString<JsonObject>(body)
@@ -121,16 +167,16 @@ class DesktopBridgeClient internal constructor(private val client: OkHttpClient)
     }
 
     internal fun pairUrl(host: String, port: Int): String =
-        "http://$host:$port/api/mobile/v1/pair?$CAPS_QUERY"
+        "${origin(host, port)}/api/mobile/v1/pair?$CAPS_QUERY"
 
     internal fun snapshotUrl(desktop: PairedDesktopInfo): String =
-        "http://${desktop.activeHost}:${desktop.port}/api/mobile/v1/snapshot?$CAPS_QUERY"
+        "${origin(desktop.activeHost, desktop.port)}/api/mobile/v1/snapshot?$CAPS_QUERY"
 
     internal fun webSocketUrl(desktop: PairedDesktopInfo): String =
-        "ws://${desktop.activeHost}:${desktop.port}/api/mobile/v1/ws?token=${desktop.deviceToken}&$CAPS_QUERY"
+        "${wsOrigin(desktop.activeHost, desktop.port)}/api/mobile/v1/ws?token=${desktop.deviceToken}&$CAPS_QUERY"
 
     internal fun createRoomUrl(desktop: PairedDesktopInfo): String =
-        "http://${desktop.activeHost}:${desktop.port}/api/mobile/v1/rooms"
+        "${origin(desktop.activeHost, desktop.port)}/api/mobile/v1/rooms"
 
     suspend fun pair(
         payload: PairingPayload
@@ -284,19 +330,54 @@ class DesktopBridgeClient internal constructor(private val client: OkHttpClient)
         )
     }
 
+    /**
+     * Asks the desktop to set up direct OpenClaw access for one of its accounts: `setup` returns a
+     * short-lived bootstrap token, `approve` approves this phone's pending gateway pairing (matched
+     * by its gateway device id).
+     */
+    suspend fun provisionOpenClaw(
+        desktop: PairedDesktopInfo,
+        accountId: String,
+        deviceId: String,
+        action: String
+    ): OpenClawProvisionResponse = withContext(Dispatchers.IO) {
+        val body = json.encodeToString(OpenClawProvisionBody(accountId, deviceId, action)).toRequestBody(jsonMedia)
+        val req = Request.Builder()
+            .url(commandUrl(desktop, "openclaw", "provision"))
+            .header("Authorization", "Bearer ${desktop.deviceToken}")
+            .post(body)
+            .build()
+        provisionClient.newCall(req).execute().use { resp ->
+            if (resp.code == 401) throw DesktopBridgeException("授权已失效", unauthorized = true)
+            val parsed = runCatching {
+                json.decodeFromString<OpenClawProvisionResponse>(resp.body?.string().orEmpty())
+            }.getOrNull()
+            if (!resp.isSuccessful || parsed?.ok != true) {
+                throw DesktopBridgeException(parsed?.message ?: "电脑端代配 OpenClaw 失败（HTTP ${resp.code}）")
+            }
+            parsed
+        }
+    }
+
+    /** Asks the desktop to reload a bot's history (after the phone talked to its gateway directly). */
+    suspend fun refreshHistory(desktop: PairedDesktopInfo, botId: String): Boolean =
+        runCatching { postCommand(desktop, "bots", botId, "refresh-history", failure = "刷新历史失败") }.isSuccess
+
+    internal fun commandUrl(desktop: PairedDesktopInfo, vararg path: String): HttpUrl {
+        val base = origin(desktop.activeHost, desktop.port).toHttpUrl()
+        return base.newBuilder()
+            .addPathSegments("api/mobile/v1")
+            .apply { path.forEach { addPathSegment(it) } }
+            .build()
+    }
+
     private suspend fun postCommand(
         desktop: PairedDesktopInfo,
         vararg path: String,
         failure: String,
         body: RequestBody = ByteArray(0).toRequestBody()
     ) = withContext(Dispatchers.IO) {
-        val url = HttpUrl.Builder()
-            .scheme("http")
-            .host(desktop.activeHost)
-            .port(desktop.port)
-            .addPathSegments("api/mobile/v1")
-            .apply { path.forEach { addPathSegment(it) } }
-            .build()
+        val url = commandUrl(desktop, *path)
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer ${desktop.deviceToken}")

@@ -990,10 +990,41 @@ private fun InlineApprovalCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+        ApprovalDecisionRow(item.approval, includeAlways = false, onDecide = onDecide)
+    }
+}
+
+/**
+ * Decision buttons for one approval. An ACP agent's request (Kiro CLI, Claude Code, OpenClaw)
+ * shows exactly the options it offers, in its own wording; every other approval keeps the
+ * fixed Allow / This Session / (Always) / Deny row.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun ApprovalDecisionRow(
+    approval: com.qybaihe.botark.model.SyncedApproval,
+    includeAlways: Boolean,
+    onDecide: (String) -> Unit
+) {
+    val palette = ArkColors.current
+    val choices = approval.acpChoices
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (choices != null) {
+            choices.forEachIndexed { index, choice ->
+                when {
+                    choice.isDeny -> ApprovalActionPill(choice.label, palette.rose.copy(alpha = 0.10f), palette.rose) { onDecide(choice.decision) }
+                    index == 0 -> ApprovalActionPill(choice.label, palette.ink, palette.onInk) { onDecide(choice.decision) }
+                    else -> ApprovalActionPill(choice.label, palette.subtleFill, palette.textPrimary) { onDecide(choice.decision) }
+                }
+            }
+        } else {
             ApprovalActionPill("允许", palette.ink, palette.onInk) { onDecide("allow_once") }
             ApprovalActionPill("本次会话", palette.subtleFill, palette.textPrimary) { onDecide("allow_session") }
-            Spacer(Modifier.weight(1f))
+            if (includeAlways) ApprovalActionPill("始终", palette.subtleFill, palette.textPrimary) { onDecide("allow_always") }
             ApprovalActionPill("拒绝", palette.rose.copy(alpha = 0.10f), palette.rose) { onDecide("deny") }
         }
     }

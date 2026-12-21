@@ -74,7 +74,9 @@ fun QRScannerSheet(
     pairingBusy: Boolean,
     lastError: String?,
     onPair: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** An `openclaw qr` setup code was scanned or pasted instead of a pairing link. */
+    onOpenClawCode: ((String) -> Unit)? = null
 ) {
     val palette = ArkColors.current
     val context = LocalContext.current
@@ -135,7 +137,10 @@ fun QRScannerSheet(
                 ) {
                     CameraXQrPreview(
                         onCodeScanned = { code ->
-                            if (!scannedOnce && !pairingBusy && (code.startsWith("link://", ignoreCase = true) || code.startsWith("botark://", ignoreCase = true))) {
+                            if (!scannedOnce && onOpenClawCode != null && com.qybaihe.botark.service.OpenClawSetupCode.parse(code) != null) {
+                                scannedOnce = true
+                                onOpenClawCode(code)
+                            } else if (!scannedOnce && !pairingBusy && (code.startsWith("link://", ignoreCase = true) || code.startsWith("botark://", ignoreCase = true))) {
                                 scannedOnce = true
                                 manualUri = code
                                 onPair(code)
@@ -208,7 +213,10 @@ fun QRScannerSheet(
                         .height(44.dp)
                         .clip(CircleShape)
                         .background(if (ready) palette.ink else palette.subtleFill)
-                        .clickable(enabled = ready) { onPair(manualUri) }
+                        .clickable(enabled = ready) {
+                            val pasted = manualUri.trim()
+                            if (onOpenClawCode != null && com.qybaihe.botark.service.OpenClawSetupCode.parse(pasted) != null) onOpenClawCode(pasted) else onPair(pasted)
+                        }
                 ) {
                     if (pairingBusy) {
                         CircularProgressIndicator(strokeWidth = 2.dp, color = palette.onInk, modifier = Modifier.size(16.dp))

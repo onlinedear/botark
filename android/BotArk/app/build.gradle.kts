@@ -79,6 +79,11 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.zxing:core:3.5.3")
 
+    // Ed25519 device identity for the direct OpenClaw gateway client.
+    // JCA Ed25519 needs API 33+; use BouncyCastle's lightweight Ed25519 so minSdk 26 works.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
+
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

@@ -93,7 +93,21 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            BotArkTheme {
+            val appearance by com.qybaihe.botark.service.AppPreferences.get(this).appearance.collectAsState()
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val dark = when (appearance) {
+                com.qybaihe.botark.service.AppAppearance.LIGHT -> false
+                com.qybaihe.botark.service.AppAppearance.DARK -> true
+                com.qybaihe.botark.service.AppAppearance.SYSTEM -> systemDark
+            }
+            // Status and navigation bar icons follow the app's appearance, not only the system's.
+            LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT) { dark }
+                )
+            }
+            BotArkTheme(darkTheme = dark) {
                 BotArkRoot(
                     viewModel = viewModel,
                     initialTab = initialTabState.value,
@@ -156,16 +170,22 @@ private fun BotArkRoot(
     var showScanner by remember { mutableStateOf(false) }
     var showCreateRoom by remember { mutableStateOf(false) }
     var showAddHermes by remember { mutableStateOf(false) }
+    var showAddOpenClaw by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var openClawSetupCode by remember { mutableStateOf<String?>(null) }
     var showAddPicker by remember { mutableStateOf(false) }
     var pendingWebPlatform by remember { mutableStateOf<PlatformId?>(null) }
 
     val handlePickPlatform: (PlatformId) -> Unit = { platform ->
         // Orca is desktop-configured and synced to the phone; it is excluded
         // from the standalone picker and must never start a phone-side add flow.
-        if (platform == PlatformId.ORCA) {
+        if (platform.isDesktopRelayOnly) {
             // no-op
         } else if (platform == PlatformId.HERMES) {
             showAddHermes = true
+        } else if (platform == PlatformId.OPENCLAW) {
+            openClawSetupCode = null
+            showAddOpenClaw = true
         } else {
             pendingWebPlatform = platform
         }
@@ -215,6 +235,7 @@ private fun BotArkRoot(
         } else {
             when (currentTab) {
                 MainTab.CHATS -> BotListScreen(
+                    onOpenSettings = { showSettings = true },
                     state = state,
                     onOpenBot = { activeBotId = it },
                     onOpenScanner = { showScanner = true },
@@ -239,6 +260,13 @@ private fun BotArkRoot(
                     onReconnect = { viewModel.reconnectDesktop() },
                     onUnpair = { viewModel.unpairDesktop() },
                     onOpenAddHermes = { showAddHermes = true },
+                    onOpenAddOpenClaw = { openClawSetupCode = null; showAddOpenClaw = true },
+                    onRetryOpenClaw = { viewModel.retryOpenClawProvision() },
+                    onRemoveOpenClaw = { bot ->
+                        // A phone-added bot is only its credential; a desktop bot keeps working through the desktop.
+                        if (bot.id.startsWith("bot_and_")) viewModel.removeStandaloneBot(bot.id)
+                        else viewModel.removeOpenClawCredential(bot.activeAccountId)
+                    },
                     onImportBundle = { bytes, key -> viewModel.importOfflineBundle(bytes, key) },
                     onWipeAll = { viewModel.wipeAllLocalData() }
                 )
@@ -264,6 +292,9 @@ private fun BotArkRoot(
                 }
             )
         }
+        if (showSettings) {
+            com.qybaihe.botark.ui.screens.AppSettingsScreen(state = state, onClose = { showSettings = false })
+        }
         SnackbarHost(
             hostState = commandSnackbar,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (activeBotId == null && activeRoomId == null) 72.dp else 0.dp)
@@ -277,7 +308,20 @@ private fun BotArkRoot(
             onPair = { uri ->
                 viewModel.pair(uri) { showScanner = false }
             },
-            onDismiss = { showScanner = false }
+            onDismiss = { showScanner = false },
+            onOpenClawCode = { code ->
+                showScanner = false
+                openClawSetupCode = code
+                showAddOpenClaw = true
+            }
+        )
+    }
+
+    if (showAddOpenClaw) {
+        com.qybaihe.botark.ui.screens.AddOpenClawDialog(
+            initialSetupCode = openClawSetupCode,
+            onAdd = { name, url, shared, bootstrap -> viewModel.addStandaloneOpenClaw(name, url, shared, bootstrap) },
+            onDismiss = { showAddOpenClaw = false }
         )
     }
 
