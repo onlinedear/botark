@@ -276,6 +276,26 @@ function directHandoff(text: string, members: ReadonlyArray<RoomMember>): RoomMe
   }
 }
 
+/**
+ * Teammates a [FINAL] reply asks to respond anywhere in its body, not just in the
+ * opening paragraph. Each paragraph and sentence is checked with the same rule as the
+ * opening address (an @mention followed by a request or a question), so a passing
+ * mention ("@X runs elsewhere") still leaves the reply final.
+ */
+function requestedTeammates(body: string, members: ReadonlyArray<RoomMember>, speakerId: string): string[] {
+  const chunks = body
+    .split(/\r?\n/u)
+    .flatMap((line) => line.split(/(?<=[。！!？?；;])|(?<=\.)(?=\s)/u))
+    .map((chunk) => chunk.trim())
+    .filter(Boolean)
+  const botIds: string[] = []
+  for (const chunk of chunks) {
+    const target = directHandoff(chunk, members)
+    if (target && target.botId !== speakerId && !botIds.includes(target.botId)) botIds.push(target.botId)
+  }
+  return botIds
+}
+
 type RoomReply =
   | { kind: 'tool'; text: string }
   | { kind: 'final'; text: string }
@@ -293,7 +313,13 @@ export function classifyRoomReply(reply: string, speakerId: string, roster: Room
     if (!body.trim() && !hasMedia) return { kind: 'post', text: body, botIds: [] }
     const target = canDelegate ? directHandoff(body, roster) : undefined
     if (!target || target.botId === speakerId || !room.members.some((m) => m.botId === target.botId)) {
-      return { kind: 'final', text: reply }
+      // A request to a teammate later in the body still hands off, but only to the
+      // teammates actually asked, not to every name the answer mentions.
+      const requested = canDelegate
+        ? requestedTeammates(body, roster, speakerId).filter((id) => room.members.some((m) => m.botId === id))
+        : []
+      if (!requested.length) return { kind: 'final', text: reply }
+      return { kind: 'post', text: body, botIds: requested }
     }
     text = body
   }
@@ -470,6 +496,8 @@ export function turnPrompt(room: CollabRoom, member: RoomMember, trigger?: RoomM
       'Do not start with [FINAL] when handing off. [FINAL] immediately ends the round and prevents @mentions from being delivered. ' +
       `Bot IDs: ${room.members.map((m) => `@${m.name} = ${JSON.stringify(m.botId)}`).join(', ')}.`
     ),
+    !usesTools &&
+      'Write @Name only when you want that teammate to reply next. When you merely refer to a teammate or to yourself, write the name without @.',
     !usesTools && canFinish &&
       'Use [FINAL] on its own first line only when no teammate needs to speak anymore and you are giving the final answer to the user.',
     `Human brief: ${brief}`,
@@ -481,6 +509,18 @@ export function turnPrompt(room: CollabRoom, member: RoomMember, trigger?: RoomM
 
 export function isFinal(text: string): boolean {
   return /^\[FINAL\](?:\s|$)/i.test(text.trimStart())
+}
+
+/**
+ * The final answer of a reply that narrates first ("Let me check." ... tool calls ...
+ * "[FINAL] ..."): the suffix starting at the last [FINAL] that opens a line. Undefined
+ * when the reply already starts with [FINAL] or has no such line.
+ */
+export function trailingFinal(text: string): string | undefined {
+  if (isFinal(text)) return
+  const markers = [...text.matchAll(/(?<=\n)[\p{Zs}\t]*\[FINAL\](?=\s|$)/giu)]
+  const last = markers.at(-1)
+  return last?.index === undefined ? undefined : text.slice(last.index).trimStart()
 }
 
 export function stripFinalPrefix(text: string): string {

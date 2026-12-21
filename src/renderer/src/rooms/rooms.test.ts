@@ -216,6 +216,57 @@ it.each([
   expect(roomMarkdown(room)).toBe(`# Review\n\n${body}\n`)
 })
 
+it.each([
+  '我跑在 VPS 上，电脑关机不影响。\n\n@Dot 你跑在哪台机器上？',
+  'Summary of the plan.\n\nPart two is below. @Dot please confirm the dates.'
+])('routes a request to a teammate later in a final reply (%s)', async (body) => {
+  const send = vi.fn(async (msg: OutgoingMessage) => msg.accountId === 'Muse' ? `[FINAL]\n${body}` : '在洛杉矶。')
+  fixture('auto', send)
+  await submitBrief('room', '@Muse 介绍一下')
+  expect(send.mock.calls.map(([msg]) => msg.accountId)).toEqual(['Muse', 'Dot'])
+  const room = useRooms.getState().rooms[0]!
+  expect(room.messages[1]).toMatchObject({ text: body, handoffBotIds: ['Dot'] })
+  expect(room.messages[1]?.final).toBeUndefined()
+})
+
+it('keeps a final reply final when a later mention is only a statement', async () => {
+  // The US VPS reply from the OpenClaw room: a self-mention and a passing mention.
+  const body = '对的，我这个 @Muse 跑在 VPS 上，电脑关机不影响。\n\n@Dot 跑在哪台机器上我这边没法确认。如果它在你本机，电脑一关它大概率就下线了。'
+  const respond = vi.fn(async () => `[FINAL]\n${body}`)
+  fixture('auto', respond)
+  await submitBrief('room', '@Muse 介绍一下')
+  const room = useRooms.getState().rooms[0]!
+  expect(respond).toHaveBeenCalledOnce()
+  expect(room.messages[1]).toMatchObject({ id: room.finalId, final: true })
+})
+
+it('treats a [FINAL] line after narration as the final answer and keeps the narration', async () => {
+  // The OpenClaw reply shape: a progress line, tool calls, then the final answer.
+  const respond = vi.fn(async () => '先查一下本机信息。\n\n[FINAL]\n我跑在 LAX-VPS 上。')
+  fixture('auto', respond)
+  await submitBrief('room', '@Muse 你在哪台机器上？')
+  const room = useRooms.getState().rooms[0]!
+  expect(respond).toHaveBeenCalledOnce()
+  expect(room.messages[1]).toMatchObject({ id: room.finalId, final: true, text: '[FINAL]\n\n先查一下本机信息。\n\n我跑在 LAX-VPS 上。' })
+  expect(roomMarkdown(room)).toContain('我跑在 LAX-VPS 上。')
+})
+
+it('does not read a quoted or mid-line [FINAL] as the final answer', async () => {
+  const respond = vi.fn(async () => 'Remember to write the [FINAL] marker last.')
+  fixture('auto', respond)
+  await submitBrief('room', '@Muse explain')
+  const room = useRooms.getState().rooms[0]!
+  expect(room.finalId).toBeUndefined()
+  expect(room.messages[1]?.final).toBeUndefined()
+})
+
+it('tells text-protocol members to use @ only to ask a teammate to reply', async () => {
+  const prompts: string[] = []
+  fixture('auto', async (msg) => { prompts.push(msg.text); return '[FINAL]\nDone' })
+  await submitBrief('room', '@Muse start')
+  expect(prompts[0]).toContain('Write @Name only when you want that teammate to reply next')
+})
+
 it('ignores a bare final marker and keeps the previously queued turn', async () => {
   fixture('auto', async (msg) => msg.accountId === 'Muse' ? '[FINAL]\n  ' : 'Ready')
   await submitBrief('room', '@Muse @Dot check')

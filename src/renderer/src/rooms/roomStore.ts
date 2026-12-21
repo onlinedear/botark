@@ -26,6 +26,7 @@ import {
   roomRecipient,
   stripFinalPrefix,
   supportsCollabRooms,
+  trailingFinal,
   turnPrompt,
   type CollabRoom,
   type RoomMember,
@@ -937,7 +938,9 @@ async function memberReply(
     }
     // Interpret a final marker from its own bubble while retaining earlier replies.
     const tail = incoming.findLast((message) => message.text.trim())?.text
-    const finalBubble = member.platform === 'grok' && tail && isFinal(tail) && !isFinal(reply.text) ? tail : undefined
+    const finalBubble = member.platform === 'grok' && tail && isFinal(tail) && !isFinal(reply.text)
+      ? tail
+      : !usesRoomTools(member.platform) ? trailingFinal(reply.text) : undefined
     return { ...reply, finalBubble, sessionId: resolvedSessionId, hermesSessionKey }
   } catch (error) {
     if (signal.aborted || error instanceof RoomTurnError) throw error
