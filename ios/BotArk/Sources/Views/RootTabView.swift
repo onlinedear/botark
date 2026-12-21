@@ -199,6 +199,32 @@ struct RootTabView: View {
             if ProcessInfo.processInfo.environment["BOTARK_TEST_OPEN_SETTINGS"] != nil {
                 showSettings = true
             }
+            // E2E hook: answer the first pending desktop approval the same way a tap on the card would.
+            if let wanted = ProcessInfo.processInfo.environment["BOTARK_TEST_DECIDE_PENDING"], !wanted.isEmpty {
+                for _ in 0..<360 {
+                    if store.connectionState.isBridgeConnected,
+                       let decision = store.snapshot.decisions?.first(where: { $0.status == "pending" }),
+                       let option = decision.options.first(where: { $0.decision == wanted || $0.id == wanted }) ?? decision.options.first {
+                        NSLog("[e2e] deciding decision %@ (%@) with option %@ (%@)", decision.id, decision.platformId, option.id, option.label)
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        await store.decideDecision(decision, option: option)
+                        NSLog("[e2e] decision feedback: %@", String(describing: store.decisionFeedback[decision.id]))
+                        break
+                    }
+                    if store.connectionState.isBridgeConnected, let item = store.pendingApprovals.first {
+                        // Same value the card's button sends: the agent's own choice when it offers them.
+                        let choice = item.approval.acpChoices?.first(where: { $0.decision == wanted || $0.label == wanted })
+                            ?? item.approval.acpChoices?.first(where: { !$0.isDeny })
+                        let decision = choice?.decision ?? wanted
+                        NSLog("[e2e] deciding legacy approval %@ with %@ (%@)", item.approval.id, decision, choice?.label ?? "-")
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        await store.decideApproval(item: item, decision: decision)
+                        NSLog("[e2e] legacy approval sent, lastError: %@", store.lastError ?? "none")
+                        break
+                    }
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+            }
             // E2E hook: message the first phone-side OpenClaw bot, optionally auto-deciding its approvals.
             if let text = ProcessInfo.processInfo.environment["BOTARK_TEST_OPENCLAW_SEND"], !text.isEmpty,
                let bot = store.snapshot.bots.first(where: {
