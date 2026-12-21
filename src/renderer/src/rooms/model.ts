@@ -126,6 +126,9 @@ const ignoredMentionText = new RegExp([
   /^[\p{Zs}\t]*(?<fence>(?<fenceChar>`|~)\k<fenceChar>{2,})[^\r\n]*\r?\n[\s\S]*?(?:^[\p{Zs}\t]*\k<fence>\k<fenceChar>*[\p{Zs}\t]*\r?$|(?![\s\S]))/u.source,
   String.raw`^[\p{Zs}\t]*>[^\n]*`,
   /(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)/u.source,
+  // Text inside paired CJK brackets or curly quotes is an example or a quotation, not a
+  // call ("别写「@Kiro」" does not wake Kiro). An unclosed quote still counts (idea from SuperHive).
+  String.raw`「[^」]{0,2000}」|『[^』]{0,2000}』|“[^”]{0,2000}”|‘[^’]{0,2000}’`,
   // Markdown link destinations, absolute URLs, and slash-prefixed paths.
   String.raw`(?<=\]\()[^)\r\n]+`,
   /(?:\b(?:[a-z][a-z\d+.-]*:\/\/|www\.|(?:[a-z\d-]+\.)+[a-z]{2,}(?=[/#?]))|\/)[^\s<>"'`()\[\]，。！？；、：]+/u.source
@@ -502,6 +505,28 @@ export function roomBriefKey(room: CollabRoom): string {
   return `${briefId}:${text.length}:${(hash >>> 0).toString(36)}`
 }
 
+const PROMPT_CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g
+/** Bidirectional overrides and isolates can make text read differently from what it says. */
+const PROMPT_BIDI_CHARS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
+/** A line that starts like a speaker tag (`[User] ...`) inside someone's post. */
+const FORGED_SPEAKER_TAG = /^([\p{Zs}\t]*)\[(?!(?:FINAL|HANDOFF)\])([^\]\r\n]{1,80})\](?=[\p{Zs}\t]|$)/gmu
+
+/**
+ * Clean room text before it goes into an agent prompt (idea from SuperHive):
+ * - drop control and bidi characters;
+ * - escape lines that look like Link's own `[Author] text` speaker tags, so a post
+ *   from a WeCom or Slack participant (or an agent echoing one) cannot pass itself
+ *   off as User or another member. `[FINAL]` / `[HANDOFF]` lines are left alone: the
+ *   routing reads them from replies, never from posts.
+ * Only the prompt copy changes; the stored and displayed message stays as written.
+ */
+export function sanitizeRoomPromptText(text: string): string {
+  return text
+    .replace(PROMPT_CONTROL_CHARS, '')
+    .replace(PROMPT_BIDI_CHARS, '')
+    .replace(FORGED_SPEAKER_TAG, '$1\\[$2]')
+}
+
 export function turnPrompt(
   room: CollabRoom,
   member: RoomMember,
@@ -524,7 +549,8 @@ export function turnPrompt(
     const text = plainAssistant && (message.authorBotId || message.final)
       ? stripRoomProtocolLines(message.text)
       : message.text
-    return messageWithReferences(message, text)
+    // Clean the post itself; Link's own `[Reference: …]` blocks are appended afterwards.
+    return messageWithReferences(message, sanitizeRoomPromptText(text))
   }
   const formatPost = (message: RoomMessage, cap = opts.maxMessageChars): string => {
     const raw = rawPostText(message)
@@ -580,7 +606,7 @@ export function turnPrompt(
   const briefLabel = plainAssistant ? 'User request:\n' : 'Human brief: '
   const buildBriefSection = (missedBrief: RoomMessage | undefined): string => {
     if (missedBrief) {
-      const raw = messageWithReferences(missedBrief)
+      const raw = messageWithReferences(missedBrief, sanitizeRoomPromptText(missedBrief.text))
       const text = raw.length <= briefCap ? raw : truncateRoomMessage(raw, briefCap, room.members)
       return `${briefLabel}${text}`
     }
@@ -589,12 +615,13 @@ export function turnPrompt(
         ? member.briefKey === currentBriefKey
         : briefIndex >= 0 && cursor > briefIndex && (!room.brief || room.messages[briefIndex]?.text === room.brief)
     )
-    if (hasSeenBrief && room.brief.length > 240) {
-      const head = room.brief.replace(/\s+/gu, ' ').trim()
+    const brief = sanitizeRoomPromptText(room.brief)
+    if (hasSeenBrief && brief.length > 240) {
+      const head = brief.replace(/\s+/gu, ' ').trim()
       const preview = head.length > 200 ? `${sliceSafe(head, 0, 197).trimEnd()}…` : head
       return `${briefLabel}${preview} (full brief earlier in session)`
     }
-    const text = room.brief.length <= briefCap ? room.brief : truncateRoomMessage(room.brief, briefCap, room.members)
+    const text = brief.length <= briefCap ? brief : truncateRoomMessage(brief, briefCap, room.members)
     return `${briefLabel}${text}`
   }
   const buildTriggerSection = (missedTrigger: RoomMessage | undefined): string =>

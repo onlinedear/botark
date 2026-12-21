@@ -11,6 +11,7 @@ import { runRoomTool } from './roomTools'
 import {
   addMemberToRoom,
   clearRoomTranscript,
+  continueRoom,
   deleteRoom,
   flushRoomPersistence,
   renameRoom,
@@ -1127,4 +1128,46 @@ describe('room MCP tools in the room loop', () => {
     expect(sent[1]!.text).toContain('Shared todos:')
     expect(sent[1]!.text).toContain('[doing] 查商标 (owner @Dot)')
   })
+})
+
+it('continues the members left waiting at the round limit without a new message', async () => {
+  let finishNow = false
+  const prompts: Array<{ to: string; text: string }> = []
+  fixture('auto', async (msg) => {
+    prompts.push({ to: msg.accountId, text: msg.text })
+    if (finishNow) return '[FINAL]\n都核对完了'
+    return msg.accountId === 'Muse' ? '@Dot 请你核对数字？' : '@Muse 请你再看一遍？'
+  }, 2)
+  await submitBrief('room', '@Muse start')
+  let state = useRooms.getState()
+  expect(state.errors['room']).toContain('已达 2 轮上限')
+  expect(state.continuations['room']?.items.map((item) => item.botId)).toEqual(['Muse'])
+  const lastPost = state.rooms[0]!.messages.at(-1)!
+  expect(state.continuations['room']?.items[0]).toMatchObject({ triggerId: lastPost.id, handoffId: lastPost.id })
+
+  finishNow = true
+  await continueRoom('room')
+  state = useRooms.getState()
+  const room = state.rooms[0]!
+  // No new User post, the brief is unchanged, and the waiting member was the one who spoke.
+  expect(room.messages.filter((m) => m.author === 'User')).toHaveLength(1)
+  expect(room.brief).toBe('@Muse start')
+  expect(prompts.at(-1)?.to).toBe('Muse')
+  expect(room.messages.at(-1)).toMatchObject({ author: 'Muse', final: true })
+  expect(state.continuations['room']).toBeUndefined()
+  expect(state.errors['room']).toBeUndefined()
+
+  // Nothing to continue: a no-op.
+  await continueRoom('room')
+  expect(useRooms.getState().rooms[0]!.messages).toHaveLength(room.messages.length)
+})
+
+it('clears a pending continuation when the human sends a new message', async () => {
+  fixture('auto', async (msg) => (msg.accountId === 'Muse' ? '@Dot 请继续？' : '@Muse 请继续？'), 1)
+  await submitBrief('room', '@Muse start')
+  expect(useRooms.getState().continuations['room']).toBeDefined()
+  fixture('auto', async () => '[FINAL]\nok', 1)
+  useRooms.setState((s) => ({ continuations: { ...s.continuations, room: { items: [{ botId: 'Dot', triggerId: 'gone' }] } } }))
+  await submitBrief('room', '@Muse new task')
+  expect(useRooms.getState().continuations['room']).toBeUndefined()
 })

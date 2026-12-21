@@ -66,6 +66,13 @@ interface RoomState {
   liveReplies: Record<string, RoomMessage | undefined>
   turnProgress: Record<string, RoomTurnProgress | undefined>
   errors: Record<string, string | undefined>
+  /** Members still waiting when a round hit its limit; "Continue" resumes them. Not persisted. */
+  continuations: Record<string, RoomContinuation | undefined>
+}
+
+/** Who was still queued (and on which post) when the round limit stopped the relay. */
+export interface RoomContinuation {
+  items: Array<{ botId: string; triggerId: string; handoffId?: string }>
 }
 
 function roomStorageBacking(): Storage | undefined {
@@ -124,6 +131,7 @@ export const useRooms = create<RoomState>()(
       liveReplies: {},
       turnProgress: {},
       errors: {},
+      continuations: {},
       slackDestinations: {},
       wecomAudiences: {},
       externalAudiences: {}
@@ -1099,7 +1107,7 @@ export function retryRoomBrief(id: string, botId?: string): Promise<void> {
 export async function submitBrief(
   id: string,
   input: string,
-  { author = 'User', messageId = createId('post'), references = [], slackDestination, externalAudience, timeouts }: {
+  { author = 'User', messageId = createId('post'), references = [], slackDestination, externalAudience, timeouts, resume }: {
     author?: string
     messageId?: string
     references?: RoomReference[]
@@ -1107,14 +1115,17 @@ export async function submitBrief(
     /** Non-Slack outside audience of this run (WeCom); hides local tool errors from it. */
     externalAudience?: string
     timeouts?: { prepMs?: number; turnMs?: number; predecessorGraceMs?: number }
+    /** Resume members left waiting at the round limit: no new message, the brief stays. */
+    resume?: RoomContinuation
   } = {}
 ) {
   reconcileRooms(id)
   const room = roomById(id)
   const text = input.trim() || (references.length ? '请查看随附资料。' : '')
-  if (!room || !text) return
+  if (!room || (!text && !resume)) return
   stopRoom(id)
   setError(id)
+  useRooms.setState((s) => ({ continuations: { ...s.continuations, [id]: undefined } }))
   const controller = new AbortController()
   let finish!: () => void
   const finished = new Promise<void>((resolve) => { finish = resolve })
@@ -1128,26 +1139,42 @@ export async function submitBrief(
     ...(references.length ? { references } : {})
   }
   try {
-    // An answer to a member's room_ask_human question goes back to that member
-    // (unless the human @-mentioned someone else), in manual rooms too, and
-    // keeps the room's brief: the answer is not a new task.
-    const asked = openQuestion(room)
-    const asker = asked && room.members.find((m) => m.botId === asked.authorBotId)
-    update(id, (r) => advanceRoomMemory({ ...r, brief: asked && r.brief ? r.brief : text, finalId: undefined, messages: [...r.messages, message] }))
     const coordinator = room.members.find((m) => m.botId === room.coordinatorId)
-    const initial = coordinator ? [coordinator] : mentions(text, room.members)
-    if (!coordinator && !initial.length && asker) initial.push(asker)
-    if (!initial.length && room.mode === 'auto') {
-      const { accounts } = useBotStore.getState()
-      const first = room.members.find((member) => {
-        const status = adapterRegistry.get(member.platform)?.getStatus(member.accountId)
-        return status === 'online' || status === 'attention'
-      }) ?? room.members.find((member) => isConnectedStatus(accounts[member.accountId]?.status))
-        ?? room.members[0]
-      if (first) initial.push(first)
+    let queue: Array<{ member: RoomMember; trigger: RoomMessage; handoff?: RoomMessage }>
+    if (resume) {
+      // Continue after the round limit: same brief, same posts, a fresh round budget.
+      const byId = new Map(room.messages.map((m) => [m.id, m]))
+      const fallback = room.messages[room.messages.length - 1] ?? message
+      queue = resume.items.flatMap((item) => {
+        const member = room.members.find((m) => m.botId === item.botId)
+        if (!member) return []
+        const handoff = item.handoffId ? byId.get(item.handoffId) : undefined
+        return [{ member, trigger: byId.get(item.triggerId) ?? fallback, ...(handoff ? { handoff } : {}) }]
+      })
+      if (!queue.length) {
+        setError(id, '待回复的成员已不在群里')
+        return
+      }
+    } else {
+      // An answer to a member's room_ask_human question goes back to that member
+      // (unless the human @-mentioned someone else), in manual rooms too, and
+      // keeps the room's brief: the answer is not a new task.
+      const asked = openQuestion(room)
+      const asker = asked && room.members.find((m) => m.botId === asked.authorBotId)
+      update(id, (r) => advanceRoomMemory({ ...r, brief: asked && r.brief ? r.brief : text, finalId: undefined, messages: [...r.messages, message] }))
+      const initial = coordinator ? [coordinator] : mentions(text, room.members)
+      if (!coordinator && !initial.length && asker) initial.push(asker)
+      if (!initial.length && room.mode === 'auto') {
+        const { accounts } = useBotStore.getState()
+        const first = room.members.find((member) => {
+          const status = adapterRegistry.get(member.platform)?.getStatus(member.accountId)
+          return status === 'online' || status === 'attention'
+        }) ?? room.members.find((member) => isConnectedStatus(accounts[member.accountId]?.status))
+          ?? room.members[0]
+        if (first) initial.push(first)
+      }
+      queue = initial.map((member) => ({ member, trigger: message }))
     }
-    const queue: Array<{ member: RoomMember; trigger: RoomMessage; handoff?: RoomMessage }> =
-      initial.map((member) => ({ member, trigger: message }))
     if (room.members.length === 0) {
       setError(id, '群聊没有可对话的成员')
       return
@@ -1168,6 +1195,10 @@ export async function submitBrief(
       if (!current) break
       if (turn >= current.limit) {
         setError(id, `已达 ${current.limit} 轮上限，待回复：${queue.map(({ member }) => '@' + member.name).join('、')}`)
+        const items = queue.map(({ member: waiting, trigger, handoff }) => ({
+          botId: waiting.botId, triggerId: trigger.id, ...(handoff ? { handoffId: handoff.id } : {})
+        }))
+        useRooms.setState((s) => ({ continuations: { ...s.continuations, [id]: { items } } }))
         break
       }
       const next = queue.shift()!
@@ -1365,6 +1396,16 @@ export async function submitBrief(
     }
     finish()
   }
+}
+
+/**
+ * "Continue N rounds" after a round hit its limit: the members who were still waiting
+ * get a fresh budget of `room.limit` rounds, with no new message and the brief unchanged.
+ */
+export function continueRoom(id: string): Promise<void> {
+  const continuation = useRooms.getState().continuations[id]
+  if (!continuation) return Promise.resolve()
+  return submitBrief(id, '', { resume: continuation })
 }
 
 /** Human edits to the shared todo list (members use the room_todo_* tools). */

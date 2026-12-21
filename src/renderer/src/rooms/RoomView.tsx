@@ -70,6 +70,7 @@ import { RoomGoalStrip } from './RoomGoalStrip'
 import { exportRoomJsonFile, exportRoomMarkdownFile, NEW_ROOM_ID } from './roomExport'
 import {
   addRoom,
+  continueRoom,
   retryRoomBrief,
   roomSlackDestination,
   stopRoom,
@@ -746,6 +747,7 @@ export function RoomView({ id }: { id: string }) {
   const liveReply = useRooms((s) => s.liveReplies[id])
   const progress = useRooms((s) => s.turnProgress[id])
   const error = useRooms((s) => s.errors[id])
+  const continuation = useRooms((s) => s.continuations[id])
   const audience = useRooms((s) => s.externalAudiences[id] ?? s.wecomAudiences[id])
   const wecomLabel = useRooms((s) => s.wecomAudiences[id])?.slice(WECOM_AUTHOR_PREFIX.length)
   const slackAudience = useRooms((s) => s.externalAudiences[id])
@@ -1002,6 +1004,19 @@ export function RoomView({ id }: { id: string }) {
           <p role="alert" className="text-[12.5px] text-status-error">
             {desktopNotice(error)}
           </p>
+          {!speaker && continuation && (
+            <button
+              type="button"
+              onClick={() => void continueRoom(id)}
+              title={desktopCopy(
+                `让还在等待的成员再接力最多 ${room.limit} 轮，不发新消息`,
+                `Let the waiting members relay up to ${room.limit} more rounds, without a new message`
+              )}
+              className="press rounded-full border border-accent-600/30 bg-surface px-2.5 py-0.5 text-[11.5px] font-medium text-accent-600 hover:bg-hover"
+            >
+              {desktopCopy(`继续 ${room.limit} 轮`, `Continue ${room.limit} rounds`)}
+            </button>
+          )}
           {!speaker && room.brief.trim() && (
             <button
               type="button"
