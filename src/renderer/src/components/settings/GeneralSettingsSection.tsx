@@ -4,6 +4,7 @@ import { Download, FolderPlus, RefreshCw, ShieldAlert, Sparkles, Trash2 } from '
 import { listGrokAuthAccountIds } from '@adapters/grokbot/tokenStore'
 import { adapterRegistry } from '@adapters/registry'
 import { SecurityVaultCenter } from '@/components/info/SecurityVaultCard'
+import { KeepAwakeSettingsCard } from './KeepAwakeSettings'
 import { Button } from '@/components/ui/Button'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { getBridge } from '@/lib/bridge'
@@ -530,6 +531,8 @@ export function GeneralSettingsSection({
       </div>
 
       {/* Live OS Keychain & Security Vault Audit */}
+      <KeepAwakeSettingsCard />
+
       <SecurityVaultCenter />
 
       {/* Security & Sanitization Center */}

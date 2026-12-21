@@ -46,6 +46,7 @@ import {
 } from '@shared/ipc'
 import { PEER_SYNC_CHANNELS, type PeerInbound, type PeerSyncStateView } from '@shared/peerSync'
 import { LINK_DEEP_LINK_CHANNELS, type LinkDeepLinkAction } from '@shared/linkDeepLink'
+import { KEEP_AWAKE_CHANNELS } from '@shared/keepAwake'
 import {
   MOBILE_SYNC_CHANNELS,
   type MobileRelayCommand,
@@ -357,6 +358,10 @@ const bridge: BotHubBridge = {
       ipcRenderer.on(DISPATCH_MCP_DECISIONS_CHANGED_CHANNEL, handler)
       return () => { ipcRenderer.removeListener(DISPATCH_MCP_DECISIONS_CHANGED_CHANNEL, handler) }
     }
+  },
+  keepAwake: {
+    getState: () => ipcRenderer.invoke(KEEP_AWAKE_CHANNELS.getState),
+    setSettings: (patch) => ipcRenderer.invoke(KEEP_AWAKE_CHANNELS.setSettings, patch)
   },
   linkDeepLink: {
     takePending: () => ipcRenderer.invoke(LINK_DEEP_LINK_CHANNELS.takePending),

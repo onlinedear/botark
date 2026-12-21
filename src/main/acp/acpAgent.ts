@@ -194,6 +194,11 @@ export class AcpAgent {
     return this.connection !== null
   }
 
+  /** A prompt turn is in flight (including one waiting on an approval). */
+  get busy(): boolean {
+    return this.turns.size > 0
+  }
+
   /** Start the process and run `initialize` (once; concurrent callers share it). */
   start(): Promise<AcpAgentInfo> {
     if (this.info && this.connection) return Promise.resolve(this.info)

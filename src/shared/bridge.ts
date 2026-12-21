@@ -435,6 +435,7 @@ export interface BotHubBridge {
   readonly mobileSync?: MobileSyncBridge
   readonly peerSync?: import('./peerSync').PeerSyncBridge
   readonly linkDeepLink?: import('./linkDeepLink').LinkDeepLinkBridge
+  readonly keepAwake?: import('./keepAwake').KeepAwakeBridge
   readonly slack?: SlackBridge
   readonly wecom?: WecomBridge
   readonly workspace?: WorkspaceBridge

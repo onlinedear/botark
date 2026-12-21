@@ -229,6 +229,11 @@ async function post(roomId: string, text: string): Promise<void> {
   }
 }
 
+/** The long connection is up and listening for messages (used by keep-awake). */
+export function isWecomConnected(): boolean {
+  return client?.ready ?? false
+}
+
 export function registerWecomIpc(getOwner: () => BrowserWindow | null): void {
   owner = getOwner
   ipcMain.handle(WECOM_CHANNEL, async (event, req: WecomRequest) => {

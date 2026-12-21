@@ -326,6 +326,12 @@ async function runAcpRpc(req: AcpRpcRequest): Promise<AcpRpcResponse> {
   }
 }
 
+/** Any Kiro / Claude / OpenClaw turn still running (used by keep-awake). */
+export function hasActiveAcpTurns(): boolean {
+  for (const agent of agents.values()) if (agent.busy) return true
+  return false
+}
+
 export function stopAllAcpAgents(): void {
   disposeAgent('*')
 }

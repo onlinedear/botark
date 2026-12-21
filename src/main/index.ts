@@ -1,7 +1,7 @@
 import { DISPLAY_LOCALE_CHANNEL } from '@shared/displayLocale'
 import { getNativeDisplayLocale, setNativeDisplayLocale } from './nativeDisplayCopy'
 import { registerSlackIpc, stopSlack } from './slack/slackIpc'
-import { registerWecomIpc, stopWecom } from './wecom/wecomIpc'
+import { isWecomConnected, registerWecomIpc, stopWecom } from './wecom/wecomIpc'
 import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
 import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspacePortal'
 import { disposeCredentialBroker, registerCredentialVaultIpc } from './credentials/credentialIpc'
@@ -20,7 +20,7 @@ import { cancelHarkWatch } from './hark/harkClient'
 import { registerDotIpc } from './dot/dotIpc'
 import { closeCelsiusWatcher } from './dot/dotClient'
 import { registerHermesIpc } from './hermes/hermesIpc'
-import { cancelAllHermesRuns } from './hermes/hermesClient'
+import { cancelAllHermesRuns, hasActiveHermesRuns } from './hermes/hermesClient'
 import { registerAntigravityIpc } from './antigravity/antigravityIpc'
 import { cancelAllAntigravityRuns } from './antigravity/antigravityClient'
 import { registerCueIpc } from './cue/cueIpc'
@@ -31,7 +31,8 @@ import { registerGeminiWebIpc } from './gemini-web/geminiWebIpc'
 import { cancelAllGeminiWebRuns } from './gemini-web/geminiWebClient'
 import { registerDsBotIpc } from './dsbot/dsBotIpc'
 import { registerOrcaIpc, cancelAllOrcaRuns } from './orca/orcaIpc'
-import { registerAcpIpc, stopAllAcpAgents } from './acp/acpIpc'
+import { hasActiveAcpTurns, registerAcpIpc, stopAllAcpAgents } from './acp/acpIpc'
+import { startKeepAwake } from './keepAwake'
 import { cancelAllDsBotRuns } from './dsbot/dsBotClient'
 import { autoStartMobileSyncServer, registerMobileSyncIpc, stopMobileSyncServer } from './mobileSync/mobileSyncIpc'
 import { registerPeerSyncIpc, stopPeerSync } from './peersync/ipc'
@@ -349,6 +350,10 @@ app.whenReady().then(async () => {
   registerWecomIpc(() => mainWindow)
   registerDisplayIpc()
   registerLinkDeepLinkIpc(() => mainWindow)
+  startKeepAwake(() => mainWindow, {
+    imConnected: isWecomConnected,
+    agentsBusy: () => hasActiveAcpTurns() || hasActiveHermesRuns()
+  })
   registerLinkDeepLinkProtocol()
   mainWindow = createMainWindow()
   readyForDeepLinks = true

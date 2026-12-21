@@ -1002,6 +1002,11 @@ export async function stopHermesRun(accountId: string, requestId?: string): Prom
   }
 }
 
+/** Any Hermes run still streaming (used by keep-awake). */
+export function hasActiveHermesRuns(): boolean {
+  return activeRuns.size > 0
+}
+
 export function cancelAllHermesRuns(accountId: string): void {
   if (accountId === '*') {
     for (const [, run] of activeRuns) run.controller.abort()
