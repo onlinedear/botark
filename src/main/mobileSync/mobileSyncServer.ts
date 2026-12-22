@@ -683,7 +683,8 @@ export class MobileSyncServer {
       messages: snapshot.messages,
       approvals: snapshot.approvals,
       ...(snapshot.rooms !== undefined ? { rooms: snapshot.rooms } : {}),
-      ...(nextDecisions !== undefined ? { decisions: nextDecisions } : {})
+      ...(nextDecisions !== undefined ? { decisions: nextDecisions } : {}),
+      ...(snapshot.tasks !== undefined ? { tasks: snapshot.tasks } : {})
     }
     this.syncEpoch = sync?.epoch
     this.syncRevision = sync?.revision ?? this.syncRevision + 1

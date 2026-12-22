@@ -895,6 +895,10 @@ private struct RoomMessageRow: View {
                         Text(String(localized: "Sending"))
                             .font(ArkFont.mono(10))
                             .foregroundStyle(.tertiary)
+                    } else if !message.isUser, let usage = message.turnUsage, !usage.summary.isEmpty {
+                        Text(usage.summary)
+                            .font(ArkFont.mono(10))
+                            .foregroundStyle(.tertiary)
                     }
                 }
                 .frame(maxWidth: 560, alignment: message.isUser ? .trailing : .leading)

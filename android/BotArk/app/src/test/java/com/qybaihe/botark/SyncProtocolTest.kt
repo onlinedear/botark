@@ -569,6 +569,25 @@ class SyncProtocolTest {
         assertEquals(2, state.inboxBadgeCount)
     }
 
+    @Test
+    fun decodesTurnUsageAndTaskBoard() {
+        val raw = """{"version":1,"updatedAtMs":1,"hostName":"Mac","groups":[],"bots":[],"accounts":{},"approvals":{},
+            "messages":{"b":[{"id":"m","botId":"b","role":"bot","text":"ok","createdAt":1,
+              "turnUsage":{"totalTokens":18797,"cost":{"amount":0.0045,"currency":"USD"},"contextPercent":2.4}}]},
+            "tasks":[{"id":"t","title":"Fix login","botId":"bt","platformId":"kiro","repoName":"app","branch":"task/kiro/abc",
+              "baseBranch":"main","column":"review","needsApproval":true,"stats":{"ahead":2,"behind":0,"added":10,"removed":3,"files":2,"uncommitted":1},
+              "createdAt":1,"updatedAt":2,"futureField":1}]}"""
+        val snap = Json { ignoreUnknownKeys = true }.decodeFromString<WorkspaceSnapshot>(raw)
+        assertEquals("19k tokens · $0.0045 · 上下文 2%", snap.messages["b"]!!.first().turnUsage!!.summary)
+        val task = snap.tasks!!.single()
+        assertEquals("review", task.column)
+        assertEquals(true, task.needsApproval)
+        assertEquals(10, task.stats!!.added)
+        // An older desktop sends neither field.
+        val old = Json { ignoreUnknownKeys = true }.decodeFromString<WorkspaceSnapshot>("""{"version":1,"hostName":"Mac"}""")
+        assertNull(old.tasks)
+    }
+
     private fun jsonError(code: String): DecideDecisionApiResponse =
         Json { ignoreUnknownKeys = true }.decodeFromString("""{"ok":false,"code":"$code","message":"err"}""")
 }

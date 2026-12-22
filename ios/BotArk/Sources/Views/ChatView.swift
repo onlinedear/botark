@@ -605,6 +605,11 @@ private struct MessageBubbleRow: View {
                     Text(String(localized: "Sending"))
                         .font(ArkFont.mono(10))
                         .foregroundStyle(.tertiary)
+                } else if !message.isUser, let usage = message.turnUsage, !usage.summary.isEmpty {
+                    Text(usage.summary)
+                        .font(ArkFont.mono(10))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityLabel(String(localized: "Usage this turn") + ": " + usage.summary)
                 }
             }
             // Readable line length on the iPhone Duo inner display (no effect on a regular iPhone).

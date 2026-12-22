@@ -700,6 +700,11 @@ private fun MessageBubbleRow(
                 Text(text = message.error, fontSize = 11.sp, color = palette.rose)
             } else if (message.isUser && message.delivery == "sending") {
                 Text("发送中", fontSize = 10.sp, fontFamily = ArkMonoFamily, color = palette.textTertiary)
+            } else if (!message.isUser) {
+                val usage = message.turnUsage?.summary.orEmpty()
+                if (usage.isNotEmpty()) {
+                    Text(usage, fontSize = 10.sp, fontFamily = ArkMonoFamily, color = palette.textTertiary)
+                }
             }
         }
     }

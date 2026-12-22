@@ -299,10 +299,12 @@ public struct SyncedMessage: Codable, Identifiable, Equatable, Sendable {
     public var error: String?
     public var tools: [SyncedToolCall]?
     public var media: [SyncedMediaPart]?
+    /// Coding agents: tokens / cost / context of this reply (desktop 0.24+).
+    public var turnUsage: SyncedTurnUsage?
     var isLocalRelayMessage = false
 
     private enum CodingKeys: String, CodingKey {
-        case id, botId, accountId, role, text, createdAt, delivery, error, tools, media
+        case id, botId, accountId, role, text, createdAt, delivery, error, tools, media, turnUsage
     }
 
     public var isUser: Bool { role == "user" }
@@ -317,8 +319,10 @@ public struct SyncedMessage: Codable, Identifiable, Equatable, Sendable {
         delivery: String? = nil,
         error: String? = nil,
         tools: [SyncedToolCall]? = nil,
-        media: [SyncedMediaPart]? = nil
+        media: [SyncedMediaPart]? = nil,
+        turnUsage: SyncedTurnUsage? = nil
     ) {
+        self.turnUsage = turnUsage
         self.id = id
         self.botId = botId
         self.accountId = accountId
@@ -615,10 +619,11 @@ public struct SyncedRoomMessage: Codable, Identifiable, Equatable, Sendable {
     public let media: [SyncedMediaPart]?
     public var delivery: String?
     public var error: String?
+    public var turnUsage: SyncedTurnUsage?
     var isLocalRelayMessage = false
 
     private enum CodingKeys: String, CodingKey {
-        case id, author, authorBotId, text, createdAt, notice, final, handoffBotIds, media, delivery, error
+        case id, author, authorBotId, text, createdAt, notice, final, handoffBotIds, media, delivery, error, turnUsage
     }
 
     public var isUser: Bool {
@@ -636,8 +641,10 @@ public struct SyncedRoomMessage: Codable, Identifiable, Equatable, Sendable {
         handoffBotIds: [String]? = nil,
         media: [SyncedMediaPart]? = nil,
         delivery: String? = nil,
-        error: String? = nil
+        error: String? = nil,
+        turnUsage: SyncedTurnUsage? = nil
     ) {
+        self.turnUsage = turnUsage
         self.id = id
         self.author = author
         self.authorBotId = authorBotId
@@ -773,6 +780,8 @@ public struct WorkspaceSnapshot: Codable, Equatable, Sendable {
     public var approvals: [String: [SyncedApproval]]
     public var rooms: [SyncedRoom]?
     public var decisions: [SyncedDecision]?
+    /// Desktop task board (each task in its own git worktree), read-only here.
+    public var tasks: [SyncedTask]? = nil
 
     public static let empty = WorkspaceSnapshot(
         version: 1,
@@ -1123,4 +1132,88 @@ public struct MobileWsEnvelope: Codable, Sendable {
     public let pending: [SyncedApproval]?
     public let decisions: [SyncedDecision]?
     public let capabilities: [String]?
+}
+
+
+/// Tokens / cost / context the desktop agent reported for one reply.
+public struct SyncedTurnUsage: Codable, Equatable, Sendable {
+    public struct Cost: Codable, Equatable, Sendable {
+        public let amount: Double
+        public let currency: String
+    }
+
+    public let inputTokens: Double?
+    public let outputTokens: Double?
+    public let cachedReadTokens: Double?
+    public let cachedWriteTokens: Double?
+    public let totalTokens: Double?
+    public let cost: Cost?
+    public let contextPercent: Double?
+    public let elapsedMs: Double?
+
+    /// "19k tokens · $0.0045 · context 2%", same order as the desktop.
+    public var summary: String {
+        var parts: [String] = []
+        if let total = totalTokens, total > 0 { parts.append("\(Self.compact(total)) tokens") }
+        if let cost { parts.append(Self.money(cost)) }
+        if let ms = elapsedMs, ms > 0 { parts.append(Self.elapsed(ms)) }
+        if let pct = contextPercent {
+            parts.append(String(format: String(localized: "context %lld%%"), Int64(max(1, pct.rounded()))))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func compact(_ n: Double) -> String {
+        if n < 1000 { return String(Int(n.rounded())) }
+        if n < 1_000_000 {
+            let k = n / 1000
+            return n < 10_000 ? Self.trim(String(format: "%.1f", k)) + "k" : String(Int(k.rounded())) + "k"
+        }
+        return Self.trim(String(format: "%.1f", n / 1_000_000)) + "M"
+    }
+
+    static func money(_ cost: Cost) -> String {
+        let a = cost.amount
+        let digits = a == 0 ? 0 : a < 0.01 ? 4 : a < 1 ? 3 : 2
+        let value = String(format: "%.\(digits)f", a)
+        return cost.currency.uppercased() == "USD" ? "$\(value)" : "\(value) \(cost.currency)"
+    }
+
+    static func elapsed(_ ms: Double) -> String {
+        if ms < 1000 { return "\(Int(ms.rounded()))ms" }
+        if ms < 60_000 { return String(format: "%.1fs", ms / 1000) }
+        let s = Int((ms / 1000).rounded())
+        return String(format: "%dm %02ds", s / 60, s % 60)
+    }
+
+    private static func trim(_ s: String) -> String { s.hasSuffix(".0") ? String(s.dropLast(2)) : s }
+}
+
+/// One row of the desktop task board.
+public struct SyncedTask: Codable, Identifiable, Equatable, Sendable {
+    public struct Stats: Codable, Equatable, Sendable {
+        public let ahead: Int
+        public let behind: Int
+        public let added: Int
+        public let removed: Int
+        public let files: Int
+        public let uncommitted: Int
+    }
+
+    public let id: String
+    public let title: String
+    public let botId: String
+    public let platformId: String
+    public let repoName: String
+    public let branch: String
+    public let baseBranch: String
+    /// "todo" | "doing" | "review" | "done"
+    public let column: String
+    public let outcome: String?
+    public let needsApproval: Bool?
+    public let error: String?
+    public let stats: Stats?
+    public let createdAt: Double
+    public let updatedAt: Double
+    public let closedAt: Double?
 }

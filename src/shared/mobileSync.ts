@@ -1,3 +1,4 @@
+import type { TurnUsage } from './turnUsage'
 import type { HermesApprovalView, MuseMediaPartView, MuseToolCallView } from './ipc'
 
 export type MobilePlatformId =
@@ -79,6 +80,8 @@ export interface MobileSyncedMessage {
   error?: string
   tools?: MuseToolCallView[]
   media?: MuseMediaPartView[]
+  /** Coding agents: tokens / cost / context of this reply. Older clients ignore it. */
+  turnUsage?: TurnUsage
 }
 
 export interface MobileSyncedRoomMember {
@@ -105,6 +108,7 @@ export interface MobileSyncedRoomMessage {
   final?: boolean
   handoffBotIds?: string[]
   media?: MuseMediaPartView[]
+  turnUsage?: TurnUsage
 }
 
 export interface MobileSyncedRoomTask {
@@ -215,6 +219,29 @@ export interface MobileSyncedDecision {
   options: MobileSyncedDecisionOption[]
 }
 
+/**
+ * A desktop task (its own git worktree, branch and agent chat), read-only on the phone.
+ * `column` is the desktop board's column; `botId` opens the task's chat.
+ */
+export interface MobileSyncedTask {
+  id: string
+  title: string
+  botId: string
+  platformId: MobilePlatformId
+  repoName: string
+  branch: string
+  baseBranch: string
+  column: 'todo' | 'doing' | 'review' | 'done'
+  outcome?: 'merged' | 'discarded'
+  /** The agent is waiting for an approval. */
+  needsApproval?: boolean
+  error?: string
+  stats?: { ahead: number; behind: number; added: number; removed: number; files: number; uncommitted: number }
+  createdAt: number
+  updatedAt: number
+  closedAt?: number
+}
+
 export interface MobileWorkspaceSnapshot {
   version: 1
   updatedAtMs: number
@@ -227,6 +254,8 @@ export interface MobileWorkspaceSnapshot {
   approvals: Record<string, MobileSyncedApproval[]>
   rooms?: MobileSyncedRoom[]
   decisions?: MobileSyncedDecision[]
+  /** Task board (desktop task worktrees). Older clients ignore it. */
+  tasks?: MobileSyncedTask[]
 }
 
 // Optional metadata used only on the existing desktop snapshot IPC channel.
@@ -353,7 +382,8 @@ export function stripDecisionsFromMobileSnapshot(
     accounts: snapshot.accounts,
     messages: snapshot.messages,
     approvals,
-    ...(snapshot.rooms !== undefined ? { rooms: snapshot.rooms } : {})
+    ...(snapshot.rooms !== undefined ? { rooms: snapshot.rooms } : {}),
+    ...(snapshot.tasks !== undefined ? { tasks: snapshot.tasks } : {})
   }
 }
 
@@ -432,7 +462,8 @@ export function stripPlatformsFromMobileSnapshot(
   const hasHiddenDecision = (snapshot.decisions ?? []).some((decision) =>
     isHiddenDecision(decision, hiddenBotIds, hiddenAccountIds, isHidden)
   )
-  if (hiddenBotIds.size === 0 && hiddenAccountIds.size === 0 && !hasHiddenRoomMember && !hasHiddenDecision) {
+  const hasHiddenTask = (snapshot.tasks ?? []).some((task) => hiddenBotIds.has(task.botId) || isHidden(task.platformId))
+  if (hiddenBotIds.size === 0 && hiddenAccountIds.size === 0 && !hasHiddenRoomMember && !hasHiddenDecision && !hasHiddenTask) {
     return snapshot
   }
 
@@ -486,7 +517,10 @@ export function stripPlatformsFromMobileSnapshot(
     messages,
     approvals,
     ...(rooms !== undefined ? { rooms } : {}),
-    ...(decisions !== undefined ? { decisions } : {})
+    ...(decisions !== undefined ? { decisions } : {}),
+    ...(snapshot.tasks !== undefined
+      ? { tasks: snapshot.tasks.filter((task) => !hiddenBotIds.has(task.botId) && !isHidden(task.platformId)) }
+      : {})
   }
 }
 
@@ -520,6 +554,7 @@ export interface MobileWorkspaceSnapshotPatch {
     remove: string[]
   }
   decisions?: MobileSyncedDecision[]
+  tasks?: MobileSyncedTask[]
 }
 
 /** Strips `decisions-v1` fields from a patch while keeping revision continuity for legacy patch clients. */
@@ -539,7 +574,8 @@ export function stripDecisionsFromMobileSnapshotPatch(
     ...(patch.accounts !== undefined ? { accounts: patch.accounts } : {}),
     ...(approvals !== undefined ? { approvals } : {}),
     ...(patch.messages !== undefined ? { messages: patch.messages } : {}),
-    ...(patch.rooms !== undefined ? { rooms: patch.rooms } : {})
+    ...(patch.rooms !== undefined ? { rooms: patch.rooms } : {}),
+    ...(patch.tasks !== undefined ? { tasks: patch.tasks } : {})
   }
 }
 
@@ -621,6 +657,10 @@ export function diffMobileSnapshots(
   }
   if (prev.decisions !== next.decisions && next.decisions !== undefined) {
     patch.decisions = next.decisions
+    changed = true
+  }
+  if (prev.tasks !== next.tasks && next.tasks !== undefined) {
+    patch.tasks = next.tasks
     changed = true
   }
 
@@ -727,6 +767,7 @@ export function applyMobileSnapshotPatch(
   }
 
   const decisions = patch.decisions !== undefined ? patch.decisions : base.decisions
+  const tasks = patch.tasks !== undefined ? patch.tasks : base.tasks
 
   return {
     version: 1,
@@ -739,7 +780,8 @@ export function applyMobileSnapshotPatch(
     messages,
     approvals: patch.approvals ?? base.approvals,
     ...(rooms !== undefined ? { rooms } : {}),
-    ...(decisions !== undefined ? { decisions } : {})
+    ...(decisions !== undefined ? { decisions } : {}),
+    ...(tasks !== undefined ? { tasks } : {})
   }
 }
 

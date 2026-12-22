@@ -879,3 +879,29 @@ final class HermesSseLinesTests: XCTestCase {
         XCTAssertEqual(events.last?.data, "{\"content\":\"Hi there\"}")
     }
 }
+
+final class TaskBoardSyncTests: XCTestCase {
+    func testDecodesTurnUsageAndTaskBoard() throws {
+        let raw = """
+        {"version":1,"updatedAtMs":1,"hostName":"Mac","groups":[],"bots":[],"accounts":{},"approvals":{},
+         "messages":{"b":[{"id":"m","botId":"b","accountId":"a","role":"bot","text":"ok","createdAt":1,
+           "turnUsage":{"totalTokens":18797,"cost":{"amount":0.0045,"currency":"USD"},"contextPercent":2.4}}]},
+         "tasks":[{"id":"t","title":"Fix login","botId":"bt","platformId":"kiro","repoName":"app","branch":"task/kiro/abc",
+           "baseBranch":"main","column":"review","needsApproval":true,
+           "stats":{"ahead":2,"behind":0,"added":10,"removed":3,"files":2,"uncommitted":1},
+           "createdAt":1,"updatedAt":2,"futureField":1}]}
+        """
+        let snap = try JSONDecoder().decode(WorkspaceSnapshot.self, from: Data(raw.utf8))
+        let usage = try XCTUnwrap(snap.messages["b"]?.first?.turnUsage)
+        XCTAssertTrue(usage.summary.hasPrefix("19k tokens · $0.0045 · "))
+        let task = try XCTUnwrap(snap.tasks?.first)
+        XCTAssertEqual(task.column, "review")
+        XCTAssertEqual(task.needsApproval, true)
+        XCTAssertEqual(task.stats?.added, 10)
+
+        let old = """
+        {"version":1,"updatedAtMs":1,"hostName":"Mac","groups":[],"bots":[],"accounts":{},"messages":{},"approvals":{}}
+        """
+        XCTAssertNil(try JSONDecoder().decode(WorkspaceSnapshot.self, from: Data(old.utf8)).tasks)
+    }
+}

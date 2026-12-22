@@ -1,4 +1,5 @@
 import { belongsToSelectedSession } from './sessionEvents'
+import { useTasks } from '@/store/taskStore'
 import {
   clearFailedMediaForAccount,
   createMobileSnapshotBuilder,
@@ -430,6 +431,11 @@ export function startMobileSyncBridge(options: MobileSyncBridgeOptions = {}): ()
     }
   })
 
+  // Push when the task board changes (tasks created/closed, stats read, typing for its columns)
+  const unsubTasks = useTasks.subscribe((state, prev) => {
+    if (state.tasks !== prev.tasks || state.stats !== prev.stats) scheduleSnapshotPush()
+  })
+
   // Push when collaboration rooms, live speaker turns, streaming replies, or room errors change
   const unsubRooms = useRooms.subscribe((state, prev) => {
     if (
@@ -618,6 +624,7 @@ export function startMobileSyncBridge(options: MobileSyncBridgeOptions = {}): ()
     cancelSnapshotPush()
     unsubStore()
     unsubRooms()
+    unsubTasks()
     unsubscribeSend()
     unsubscribeRoomSend?.()
     unsubscribeRoomCreate?.()

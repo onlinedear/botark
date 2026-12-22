@@ -439,3 +439,19 @@ describe('validateMobileRoomCreateInput', () => {
     }
   })
 })
+
+describe('task board in snapshots', () => {
+  const task = {
+    id: 't1', title: 'Fix login', botId: 'bot_task', platformId: 'kiro' as const, repoName: 'app', branch: 'task/kiro/abc123',
+    baseBranch: 'main', column: 'doing' as const, createdAt: 1, updatedAt: 2
+  }
+  it('patches, applies and strips tasks with their platform', () => {
+    const prev = baseSnapshot()
+    const next = { ...prev, tasks: [task] }
+    const patch = diffMobileSnapshots(prev, next, 'e', 1, 2)!
+    expect(patch.tasks).toEqual([task])
+    expect(applyMobileSnapshotPatch(prev, patch).tasks).toEqual([task])
+    expect(stripPlatformsFromMobileSnapshot({ ...next, bots: [...next.bots, { id: 'bot_task', platformId: 'kiro', name: 'Fix login', groupId: 'g1', activeAccountId: 'acc_t', lastActivityAt: 1 }] }, new Set(['kiro'])).tasks).toEqual([])
+    expect(stripPlatformsFromMobileSnapshot(next, new Set(['orca'])).tasks).toEqual([task])
+  })
+})

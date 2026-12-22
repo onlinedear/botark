@@ -217,6 +217,19 @@ fun BotListScreen(
                         )
                     }
 
+                    val tasks = state.snapshot.tasks.orEmpty()
+                    if (selectedPlatform == null && tasks.isNotEmpty()) {
+                        item(key = "task_board") {
+                            Box(Modifier.padding(horizontal = 18.dp)) {
+                                TasksBoardCard(
+                                    tasks = tasks,
+                                    openableBotIds = state.snapshot.bots.map { it.id }.toSet(),
+                                    onOpenBot = onOpenBot
+                                )
+                            }
+                        }
+                    }
+
                     // Pinned bots -> Tactile Horizontal Bento Showcase Deck!
                     if (pinned.isNotEmpty()) {
                         item {

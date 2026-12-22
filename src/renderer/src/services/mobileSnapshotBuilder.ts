@@ -13,8 +13,11 @@ import type {
   MobileSyncedRoom,
   MobileSyncedRoomMemory,
   MobileSyncedRoomMessage,
+  MobileSyncedTask,
   MobileWorkspaceSnapshot
 } from '@shared/mobileSync'
+import { taskColumn, type LinkTask, type TaskStats } from '@shared/tasks'
+import { useTasks } from '@/store/taskStore'
 import { getBridge } from '@/lib/bridge'
 import type { CollabRoom, RoomMember, RoomMessage } from '@/rooms/model'
 import type { RoomTurnProgress } from '@/rooms/roomStore'
@@ -335,6 +338,8 @@ export function createMobileSnapshotBuilder(): (
   let onlineAccountsRef: Record<string, BotAccount> | undefined
   let onlineBotIds = new Set<string>()
 
+  let tasksKey: readonly unknown[] = []
+  let tasksOut: MobileSyncedTask[] | undefined
   const messageCache = new WeakMap<ChatMessage, CachedBotMessage>()
   const roomMessageCache = new WeakMap<RoomMessage, CachedRoomMessage>()
   const botTailCache = new Map<string, CachedBotTail>()
@@ -360,7 +365,8 @@ export function createMobileSnapshotBuilder(): (
       delivery: m.delivery,
       error: m.error,
       tools: m.tools,
-      media: resolved.media
+      media: resolved.media,
+      ...(m.turnUsage ? { turnUsage: m.turnUsage } : {})
     }
     messageCache.set(m, { mediaVersion: mediaCacheVersion, revalidate: resolved.revalidate, mapped })
     return mapped
@@ -383,7 +389,8 @@ export function createMobileSnapshotBuilder(): (
       ...(m.notice ? { notice: true } : {}),
       ...(m.final ? { final: true } : {}),
       ...(m.handoffBotIds?.length ? { handoffBotIds: m.handoffBotIds } : {}),
-      ...(resolved.media ? { media: resolved.media } : {})
+      ...(resolved.media ? { media: resolved.media } : {}),
+      ...(m.turnUsage ? { turnUsage: m.turnUsage } : {})
     }
     roomMessageCache.set(m, { mediaVersion: mediaCacheVersion, revalidate: resolved.revalidate, mapped })
     return mapped
@@ -760,6 +767,16 @@ export function createMobileSnapshotBuilder(): (
     if (!sameRooms || nextRooms.length !== roomsOut.length) roomsOut = nextRooms
     lastMediaVersion = mediaCacheVersion
 
+    const taskState = useTasks.getState()
+    const nextTasksKey = [taskState.tasks, taskState.stats, s.messages, s.typing, s.accounts]
+    if (nextTasksKey.some((ref, i) => ref !== tasksKey[i])) {
+      tasksKey = nextTasksKey
+      const built = buildMobileTasks(taskState.tasks, taskState.stats, s)
+      const same = tasksOut !== undefined && built.length === tasksOut.length &&
+        built.every((t, i) => JSON.stringify(t) === JSON.stringify(tasksOut![i]))
+      if (!same) tasksOut = built
+    }
+
     return {
       version: 1,
       updatedAtMs: Date.now(),
@@ -771,7 +788,48 @@ export function createMobileSnapshotBuilder(): (
       messages: messagesOut,
       approvals: approvalsOut,
       rooms: roomsOut,
-      ...(decisions !== undefined ? { decisions: decisionsOut } : {})
+      ...(decisions !== undefined ? { decisions: decisionsOut } : {}),
+      ...(tasksOut?.length ? { tasks: tasksOut } : {})
     }
   }
+}
+
+/** Board rows for the phone: open tasks plus the 12 most recently closed. */
+export function buildMobileTasks(
+  tasks: readonly LinkTask[],
+  stats: Record<string, TaskStats | { error: string } | undefined>,
+  store: { messages: Record<string, ChatMessage[]>; typing: Record<string, boolean>; accounts: Record<string, BotAccount> }
+): MobileSyncedTask[] {
+  const rows = tasks.map((task): MobileSyncedTask => {
+    const list = store.messages[task.botId] ?? []
+    const last = list[list.length - 1]
+    const column = taskColumn(task, {
+      hasUserMessage: list.some((m) => m.role === 'user'),
+      agentBusy: Boolean(store.typing[task.botId]),
+      hasReply: Boolean(last && last.role !== 'user')
+    })
+    const st = stats[task.id]
+    return {
+      id: task.id,
+      title: task.title,
+      botId: task.botId,
+      platformId: task.presetId as MobilePlatformId,
+      repoName: task.repoName,
+      branch: task.branch,
+      baseBranch: task.baseBranch,
+      column,
+      ...(task.outcome ? { outcome: task.outcome } : {}),
+      ...(column !== 'done' && store.accounts[task.accountId]?.status === 'attention' ? { needsApproval: true } : {}),
+      ...(task.error ? { error: task.error } : {}),
+      ...(st && !('error' in st)
+        ? { stats: { ahead: st.ahead, behind: st.behind, added: st.added, removed: st.removed, files: st.files, uncommitted: st.dirty.length } }
+        : {}),
+      createdAt: task.createdAt,
+      updatedAt: task.updatedAt,
+      ...(task.closedAt ? { closedAt: task.closedAt } : {})
+    }
+  })
+  const open = rows.filter((t) => t.column !== 'done').sort((a, b) => b.updatedAt - a.updatedAt)
+  const done = rows.filter((t) => t.column === 'done').sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0)).slice(0, 12)
+  return [...open, ...done]
 }

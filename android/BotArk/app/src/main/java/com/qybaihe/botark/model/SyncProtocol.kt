@@ -193,6 +193,8 @@ data class SyncedMessage(
     val error: String? = null,
     val tools: List<SyncedToolCall>? = null,
     val media: List<SyncedMediaPart>? = null,
+    /** Coding agents: tokens / cost / context of this reply (desktop 0.24+). */
+    val turnUsage: SyncedTurnUsage? = null,
     @Transient val isLocalRelayMessage: Boolean = false
 ) {
     val isUser: Boolean get() = role == "user"
@@ -362,6 +364,7 @@ data class SyncedRoomMessage(
     val media: List<SyncedMediaPart>? = null,
     val delivery: String? = null,
     val error: String? = null,
+    val turnUsage: SyncedTurnUsage? = null,
     @Transient val isLocalRelayMessage: Boolean = false
 ) {
     val isUser: Boolean
@@ -422,7 +425,9 @@ data class WorkspaceSnapshot(
     val messages: Map<String, List<SyncedMessage>> = emptyMap(),
     val approvals: Map<String, List<SyncedApproval>> = emptyMap(),
     val rooms: List<SyncedRoom> = emptyList(),
-    val decisions: List<SyncedDecision>? = null
+    val decisions: List<SyncedDecision>? = null,
+    /** Desktop task board (each task in its own git worktree), read-only here. */
+    val tasks: List<SyncedTask>? = null
 ) {
     companion object {
         val EMPTY = WorkspaceSnapshot()
@@ -698,4 +703,90 @@ sealed interface BridgeConnectionState {
 
     val isBridgeConnected: Boolean
         get() = this is Connected
+}
+
+
+/** Tokens / cost / context the desktop agent reported for one reply. */
+@Serializable
+data class SyncedTurnUsage(
+    val inputTokens: Double? = null,
+    val outputTokens: Double? = null,
+    val cachedReadTokens: Double? = null,
+    val cachedWriteTokens: Double? = null,
+    val totalTokens: Double? = null,
+    val cost: Cost? = null,
+    val contextPercent: Double? = null,
+    val elapsedMs: Double? = null
+) {
+    @Serializable
+    data class Cost(val amount: Double, val currency: String)
+
+    /** "19k tokens · $0.0045 · 上下文 2%", same order as the desktop. */
+    val summary: String
+        get() {
+            val parts = mutableListOf<String>()
+            totalTokens?.takeIf { it > 0 }?.let { parts += "${compact(it)} tokens" }
+            cost?.let { parts += money(it) }
+            elapsedMs?.takeIf { it > 0 }?.let { parts += elapsed(it) }
+            contextPercent?.let { parts += "上下文 ${maxOf(1L, Math.round(it))}%" }
+            return parts.joinToString(" · ")
+        }
+
+    companion object {
+        fun compact(n: Double): String = when {
+            n < 1000 -> Math.round(n).toString()
+            n < 10_000 -> trim(String.format(java.util.Locale.US, "%.1f", n / 1000)) + "k"
+            n < 1_000_000 -> Math.round(n / 1000).toString() + "k"
+            else -> trim(String.format(java.util.Locale.US, "%.1f", n / 1_000_000)) + "M"
+        }
+
+        fun money(cost: Cost): String {
+            val a = cost.amount
+            val digits = if (a == 0.0) 0 else if (a < 0.01) 4 else if (a < 1) 3 else 2
+            val value = String.format(java.util.Locale.US, "%.${digits}f", a)
+            return if (cost.currency.equals("USD", ignoreCase = true)) "$$value" else "$value ${cost.currency}"
+        }
+
+        fun elapsed(ms: Double): String = when {
+            ms < 1000 -> "${Math.round(ms)}ms"
+            ms < 60_000 -> String.format(java.util.Locale.US, "%.1fs", ms / 1000)
+            else -> {
+                val s = Math.round(ms / 1000)
+                String.format(java.util.Locale.US, "%dm %02ds", s / 60, s % 60)
+            }
+        }
+
+        private fun trim(s: String) = if (s.endsWith(".0")) s.dropLast(2) else s
+    }
+}
+
+/** One row of the desktop task board. */
+@Serializable
+data class SyncedTask(
+    val id: String,
+    val title: String,
+    val botId: String,
+    val platformId: String = "",
+    val repoName: String = "",
+    val branch: String = "",
+    val baseBranch: String = "",
+    /** "todo" | "doing" | "review" | "done" */
+    val column: String = "todo",
+    val outcome: String? = null,
+    val needsApproval: Boolean? = null,
+    val error: String? = null,
+    val stats: Stats? = null,
+    val createdAt: Double = 0.0,
+    val updatedAt: Double = 0.0,
+    val closedAt: Double? = null
+) {
+    @Serializable
+    data class Stats(
+        val ahead: Int = 0,
+        val behind: Int = 0,
+        val added: Int = 0,
+        val removed: Int = 0,
+        val files: Int = 0,
+        val uncommitted: Int = 0
+    )
 }

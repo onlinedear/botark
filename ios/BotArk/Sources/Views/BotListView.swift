@@ -10,6 +10,7 @@ struct BotListView: View {
 
     @State private var selectedPlatform: PlatformId? = nil
     @State private var glowBreath = false
+    @State private var showTasks = false
 
     private var filteredBots: [SyncedBot] {
         store.snapshot.bots.filter { bot in
@@ -57,6 +58,9 @@ struct BotListView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .background(Color.clear)
+                .sheet(isPresented: $showTasks) {
+                    TasksBoardView(store: store, onOpenChat: onSelectBot)
+                }
             }
         }
     }
@@ -237,6 +241,10 @@ struct BotListView: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 platformFilterStrip
                     .padding(.top, 2)
+
+                if selectedPlatform == nil, let tasks = store.snapshot.tasks, !tasks.isEmpty {
+                    TaskBoardEntryCard(tasks: tasks) { showTasks = true }
+                }
 
                 // Pinned bots -> Tactile Horizontal Bento Deck!
                 if !pinnedBots.isEmpty {
