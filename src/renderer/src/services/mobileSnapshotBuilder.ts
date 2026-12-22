@@ -41,8 +41,8 @@ const MAX_MOBILE_VIDEO_BYTES = 8 * 1024 * 1024
  * `acp-platform-v1` (see `stripPlatformsFromMobileSnapshot`). The phone never
  * runs those agents itself: it relays messages and approval decisions here.
  */
-export function isDesktopOnlyMobilePlatform(platformId: PlatformId): platformId is 'gemini' | 'gemini-web' | 'today' {
-  return platformId === 'gemini' || platformId === 'gemini-web' || platformId === 'today'
+export function isDesktopOnlyMobilePlatform(platformId: PlatformId): platformId is 'gemini' | 'gemini-web' | 'today' | 'rooter' {
+  return platformId === 'gemini' || platformId === 'gemini-web' || platformId === 'today' || platformId === 'rooter'
 }
 
 type MobileDecision = NonNullable<HermesApprovalView['decisionOptions']>[number]

@@ -176,6 +176,14 @@ export const PLATFORM_INSPECTORS: Record<PlatformId, PlatformInspectorSpec> = {
     supportsWebSession: false,
     supportsQuickNewConversation: false,
     tabs: [{ id: 'overview', label: 'Overview' }]
+  },
+  rooter: {
+    platformId: 'rooter',
+    displayName: 'Rooter',
+    protocolLabel: 'Rooter Web API · /ai-api/v1/chat (SSE)',
+    supportsWebSession: false,
+    supportsQuickNewConversation: false,
+    tabs: [{ id: 'overview', label: 'Overview' }]
   }
 }
 

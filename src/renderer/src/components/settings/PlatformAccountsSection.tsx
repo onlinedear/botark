@@ -59,7 +59,8 @@ export const PLATFORM_LABELS: Record<PlatformId, string> = {
   kiro: 'Kiro CLI',
   'claude-code': 'Claude Code',
   openclaw: 'OpenClaw',
-  today: 'Today'
+  today: 'Today',
+  rooter: 'Rooter'
 }
 
 export function errorMessage(error: unknown): string {
@@ -1386,6 +1387,89 @@ function GeminiWebAccountsSection({ accounts: geminiWebAccounts, botsByAccountId
   )
 }
 
+function RooterAccountsSection({ accounts: geminiWebAccounts, botsByAccountId }: AccountListProps) {
+  useDesktopLocale()
+  const setSettingsOpen = useBotStore((s) => s.setSettingsOpen)
+
+  return (
+    <div className="flex flex-col gap-5 animate-veil-in">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[17px] font-semibold tracking-tight text-ink">{desktopCopy("Rooter 账号", "Rooter Accounts")}</h2>
+          <p className="mt-1 text-[13px] text-ink-secondary">{desktopCopy("用公司 BOSS 账号登录 rooter.mcdonalds.cn（麦当劳中国 AI 助手）。登录状态只保存在该账号独立的浏览器分区里，Link 不另存凭据。", "Sign in to rooter.mcdonalds.cn (McDonald’s China AI assistant) with your company BOSS account. The sign-in stays in that account’s own browser profile; Link stores no credential of its own.")}</p>
+        </div>
+        <Button
+          size="sm"
+          variant="primary"
+          onClick={() => useBotStore.getState().setAddBotOpen(true, 'rooter')}
+        >{desktopCopy("添加 Rooter 账号", "Add Rooter Account")}</Button>
+      </div>
+
+      {geminiWebAccounts.length === 0 ? (
+        <div className="rounded-2xl border border-line bg-surface p-8 text-center">
+          <p className="text-[13.5px] font-medium text-ink">{desktopCopy("尚未添加 Rooter 账号", "No Rooter account added yet")}</p>
+          <p className="mt-1 text-[12px] text-ink-muted">{desktopCopy("点击右上角「添加 Rooter 账号」，在弹出的窗口用公司账号完成登录即可。", "Choose Add Rooter Account, then sign in with your company account in the window.")}</p>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-soft">
+          <ul className="divide-y divide-line">
+            {geminiWebAccounts.map((acc) => {
+              const bot = botsByAccountId.get(acc.id)?.find((b) => b.platformId === 'rooter')
+              const online = isOnlineStatus(acc.status)
+              return (
+                <li
+                  key={acc.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-[13.5px] font-medium text-ink">
+                        {bot?.name || acc.displayName}
+                      </span>
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[11px] font-medium',
+                          online
+                            ? 'bg-status-online/15 text-status-online-ink'
+                            : 'bg-sunken text-ink-muted'
+                        )}
+                      >
+                        {online ? desktopCopy("在线", "Online") : desktopCopy("离线", "Offline")}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[11.5px] text-ink-muted">
+                      {acc.handle || acc.id}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => void useBotStore.getState().openRooterLogin(acc.id)}
+                    >
+                      {online ? desktopCopy("重新登录", "Sign in again") : desktopCopy("登录", "Login")}
+                    </Button>
+                    {bot && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          useBotStore.getState().selectBot(bot.id)
+                          setSettingsOpen(false)
+                        }}
+                      >{desktopCopy("打开对话", "Open conversation")}</Button>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function CueAccountsSection({
   active, accounts: cueAccounts, botsByAccountId, activity, credentialRevision
 }: AccountImportProps) {
@@ -1647,6 +1731,12 @@ export function PlatformAccountsSection({
         active={tab === 'cue-accounts'}
         accounts={accountsByPlatform.get('cue') ?? EMPTY_ACCOUNTS}
       />
+      {tab === 'rooter-accounts' && (
+        <RooterAccountsSection
+          accounts={accountsByPlatform.get('rooter') ?? EMPTY_ACCOUNTS}
+          botsByAccountId={botsByAccountId}
+        />
+      )}
     </>
   )
 }

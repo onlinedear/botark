@@ -157,6 +157,7 @@ export interface BotHubState {
     | 'claude-code-accounts'
     | 'openclaw-accounts'
     | 'today-accounts'
+    | 'rooter-accounts'
     | 'mcp-hub'
     | 'dispatch-mcp'
     | 'credential-vault'
@@ -222,6 +223,7 @@ export interface BotHubState {
       | 'claude-code-accounts'
       | 'openclaw-accounts'
       | 'today-accounts'
+      | 'rooter-accounts'
       | 'mcp-hub'
       | 'dispatch-mcp'
       | 'credential-vault'
@@ -310,6 +312,7 @@ export interface BotHubState {
   openAntigravityLogin: (accountId: string) => Promise<void>
   /** Gemini Web: open Google sign-in window for gemini.google.com. */
   openGeminiWebLogin: (accountId: string) => Promise<void>
+  openRooterLogin: (accountId: string) => Promise<void>
   /** Cue: open Cue login window (or system browser when `openInBrowser` is true). */
   openCueLogin: (accountId: string, openInBrowser?: boolean) => Promise<void>
   /** Cue: import Cue/Manus credentials (Bearer JWT, API key, Cookie, or JSON) and sync bots. */
@@ -659,7 +662,8 @@ export const useBotStore = create<BotHubState>()(
               : platformId === 'cue' ? bridge?.cue
               : platformId === 'ds-bot' ? bridge?.dsBot
               : platformId === 'orca' ? bridge?.orca
-              : platformId === 'today' ? bridge?.today : undefined
+              : platformId === 'today' ? bridge?.today
+              : platformId === 'rooter' ? bridge?.rooter : undefined
             await platformBridge?.clearAuth?.(accountId)
           } finally {
             if (platformId === 'grok') (adapter as { clearAuth?: (id: string) => void })?.clearAuth?.(accountId)
@@ -967,7 +971,7 @@ export const useBotStore = create<BotHubState>()(
     const key = JSON.stringify([botId, messageId])
     const attempt = attempts.begin(key)
     if (!attempt) return
-    const abortController = bot.platformId === 'orca' || bot.platformId === 'today' ? new AbortController() : undefined
+    const abortController = bot.platformId === 'orca' || bot.platformId === 'today' || bot.platformId === 'rooter' ? new AbortController() : undefined
     if (abortController) {
       let controllers = orcaDeliveryAborts.get(botId)
       if (!controllers) {
@@ -1031,7 +1035,7 @@ export const useBotStore = create<BotHubState>()(
         updateMessage(
           botId,
           messageId,
-          deliveryAfterError(accepted, 'other', bot.platformId === 'today' ? t('Today run stopped') : '已停止 Orca 运行')
+          deliveryAfterError(accepted, 'other', bot.platformId === 'today' ? t('Today run stopped') : bot.platformId === 'rooter' ? '已停止 Rooter 回复' : '已停止 Orca 运行')
         )
       } else if (error instanceof AdapterError && error.code === 'no-reply') {
         updateMessage(botId, messageId, deliveryAfterError(accepted, 'no-reply', error.message || NO_REPLY_TEXT))
@@ -1880,7 +1884,7 @@ export const useBotStore = create<BotHubState>()(
       const selection = sessionSelections.get(botId)
       get().finishReply(botId)
       setChatActionError(botId)
-      if (bot.platformId === 'orca' || bot.platformId === 'today') {
+      if (bot.platformId === 'orca' || bot.platformId === 'today' || bot.platformId === 'rooter') {
         const controllers = orcaDeliveryAborts.get(botId)
         if (controllers) {
           orcaDeliveryAborts.delete(botId)
@@ -3112,6 +3116,22 @@ export const useBotStore = create<BotHubState>()(
         })
       } catch (error) {
         patchAccount(accountId, { status: 'error', statusDetail: errorMessage(error) })
+      } finally {
+        patchAccount(accountId, { pending: false })
+      }
+    },
+
+    openRooterLogin: async (accountId) => {
+      const account = get().accounts[accountId]
+      const adapter = account && adapterRegistry.get(account.platformId)
+      if (!account || !adapter?.openLogin || account.pending || account.platformId !== 'rooter') return
+      const bot = get().bots.find((b) => b.accountIds.includes(accountId))
+      patchAccount(accountId, { pending: true, statusDetail: '在弹出的窗口用公司账号登录 Rooter…' })
+      try {
+        const status = await adapter.openLogin(accountId, bot?.id)
+        patchAccount(accountId, { status, statusDetail: status === 'offline' ? '在弹出的窗口用公司账号登录 Rooter' : undefined })
+      } catch (error) {
+        patchAccount(accountId, { status: 'offline', statusDetail: errorMessage(error) })
       } finally {
         patchAccount(accountId, { pending: false })
       }

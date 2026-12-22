@@ -53,7 +53,8 @@ const PLATFORM_LOGIN_LABELS: Record<PlatformId, string> = {
   kiro: '配置 Kiro CLI 连接',
   'claude-code': '配置 Claude Code 连接',
   openclaw: '配置 OpenClaw 网关连接',
-  today: '使用 Today 登录'
+  today: '使用 Today 登录',
+  rooter: '使用 Rooter 登录'
 }
 
 function ConversationIntro({
@@ -237,6 +238,8 @@ export function ChatArea() {
       case 'today':
         useBotStore.getState().setSettingsOpen(true, 'today-accounts')
         return
+      case 'rooter':
+        return useBotStore.getState().openRooterLogin(activeAccount.id)
     }
   }
 

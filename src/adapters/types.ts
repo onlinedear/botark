@@ -27,6 +27,7 @@ export type PlatformId =
   | 'claude-code'
   | 'openclaw'
   | 'today'
+  | 'rooter'
 
 /** Connection state of a single platform account. */
 export type ConnectionStatus = 'online' | 'busy' | 'attention' | 'offline' | 'error'

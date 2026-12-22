@@ -69,7 +69,9 @@ export function Sidebar({ onAddBot }: SidebarProps) {
                       ? acpAccountsTab(selectedPlatformId)
                     : selectedPlatformId === 'today'
                       ? 'today-accounts'
-                      : 'muse-accounts'
+                      : selectedPlatformId === 'rooter'
+                        ? 'rooter-accounts'
+                        : 'muse-accounts'
 
   // Typing while the sidebar has focus starts a search.
   const typeToSearch = (event: KeyboardEvent<HTMLDivElement>) => {

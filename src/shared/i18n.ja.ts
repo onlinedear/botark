@@ -2986,7 +2986,7 @@ export const JA: Record<string, string> = {
   "The server needs a reverse-proxy route forwarding {0}/api/mobile/v1/* to 127.0.0.1:{1}, and SSH must already log in with a key. While on, Link starts mobile sync and the tunnel at launch.": "サーバーには {0}/api/mobile/v1/* を 127.0.0.1:{1} に転送するリバースプロキシ設定が必要で、SSH は鍵でログインできる状態にしておく必要があります。オンの間、Link は起動時にモバイル同期とトンネルを開始します。",
   "Let the phone connect directly to Hermes / OpenClaw": "スマホから Hermes / OpenClaw に直接接続する",
   "Keeps remote gateways usable while this computer sleeps. OpenClaw gets the phone its own device token.": "このコンピュータがスリープ中でもリモートのゲートウェイを使えます。OpenClaw はスマホ専用のデバイストークンを発行します。",
-  " (HTTP {0})": "（HTTP {0}）",
+  " (HTTP {0})": " (HTTP {0})",
   "Doing": "進行中",
   "Mark as not done": "未完了に戻す",
   "Mark as done": "完了にする",
@@ -2995,5 +2995,10 @@ export const JA: Record<string, string> = {
   "Delete todo": "ToDo を削除",
   "No todos yet. Members like Kiro or Claude can add them during the discussion, or add one here.": "ToDo はまだありません。Kiro や Claude などのメンバーが議論中に追加できます。ここで追加することもできます。",
   "Todo list is full": "ToDo リストがいっぱいです",
-  "Add a todo": "ToDo を追加"
+  "Add a todo": "ToDo を追加",
+  "Rooter Accounts": "Rooter アカウント",
+  "Sign in to rooter.mcdonalds.cn (McDonald’s China AI assistant) with your company BOSS account. The sign-in stays in that account’s own browser profile; Link stores no credential of its own.": "会社の BOSS アカウントで rooter.mcdonalds.cn（マクドナルド中国の AI アシスタント）にログインします。ログイン状態はそのアカウント専用のブラウザプロファイルにだけ残り、Link は認証情報を別に保存しません。",
+  "Add Rooter Account": "Rooter アカウントを追加",
+  "No Rooter account added yet": "Rooter アカウントはまだありません",
+  "Choose Add Rooter Account, then sign in with your company account in the window.": "「Rooter アカウントを追加」を選び、表示されたウインドウで会社のアカウントでログインしてください。"
 }

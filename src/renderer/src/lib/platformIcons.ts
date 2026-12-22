@@ -15,6 +15,7 @@ import kiroIcon from "@lobehub/icons-static-svg/icons/kiro-color.svg"
 import claudeCodeIcon from "@lobehub/icons-static-svg/icons/claudecode-color.svg"
 import openClawIcon from "@lobehub/icons-static-svg/icons/openclaw-color.svg"
 import todayIcon from "@/assets/platforms/today.png"
+import rooterIcon from "@/assets/platforms/rooter.png"
 
 /**
  * Official brand marks, keyed by platform. Muse uses the white app icon from
@@ -39,7 +40,8 @@ const ICONS: Partial<Record<PlatformId, string>> = {
   kiro: kiroIcon,
   "claude-code": claudeCodeIcon,
   openclaw: openClawIcon,
-  today: todayIcon
+  today: todayIcon,
+  rooter: rooterIcon
 }
 
 /**

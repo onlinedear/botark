@@ -40,6 +40,8 @@ import { cancelAllDsBotRuns } from './dsbot/dsBotClient'
 import { autoStartMobileSyncServer, registerMobileSyncIpc, stopMobileSyncServer } from './mobileSync/mobileSyncIpc'
 import { registerPeerSyncIpc, stopPeerSync } from './peersync/ipc'
 import { registerTodayIpc } from './today/todayIpc'
+import { registerRooterIpc } from './rooter/rooterIpc'
+import { hasActiveRooterTurns } from './rooter/rooterClient'
 import { todayCancelLogin } from './today/todayClient'
 import { applyAllStoredProxies } from './muse/accountProxy'
 import { closeAllLocalProxyBridges } from './localProxyBridge'
@@ -342,6 +344,7 @@ app.whenReady().then(async () => {
   registerOrcaIpc(() => mainWindow)
   registerAcpIpc(() => mainWindow)
   registerTodayIpc(() => mainWindow)
+  registerRooterIpc(() => mainWindow)
   registerMobileSyncIpc()
   registerPeerSyncIpc()
   void autoStartMobileSyncServer()
@@ -360,7 +363,7 @@ app.whenReady().then(async () => {
   registerArtifactProtocol(() => mainWindow)
   startKeepAwake(() => mainWindow, {
     imConnected: isWecomConnected,
-    agentsBusy: () => hasActiveAcpTurns() || hasActiveHermesRuns()
+    agentsBusy: () => hasActiveAcpTurns() || hasActiveHermesRuns() || hasActiveRooterTurns()
   })
   registerLinkDeepLinkProtocol()
   const startHidden = launchedHiddenAtLogin()

@@ -66,7 +66,7 @@ const AUDITED_STORES: ReadonlyArray<{ id: string; label: string; fileName: strin
 ]
 
 const PLATFORM_SECURITY_SPECS: Record<
-  'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code' | 'openclaw' | 'today',
+  'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code' | 'openclaw' | 'today' | 'rooter',
   { transportProtocol: string; credentialIsolation: string }
 > = {
   'meta-muse': {
@@ -128,6 +128,10 @@ const PLATFORM_SECURITY_SPECS: Record<
   today: {
     transportProtocol: 'Today REST /v1/messages（Bearer 令牌 · 主进程代理转发）',
     credentialIsolation: 'Today 桌面应用签发的 OAuth 凭据经系统钥匙串保险箱加密保存（仅主进程持有）'
+  },
+  rooter: {
+    transportProtocol: 'Rooter Web API /ai-api/v1/chat（SSE 流式 · 主进程按账号分区发请求）',
+    credentialIsolation: 'BOSS SSO 登录后的 httpOnly authToken Cookie 只存在该账号独立的浏览器分区，Link 不读取、不另存'
   }
 }
 

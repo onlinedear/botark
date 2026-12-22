@@ -1791,7 +1791,7 @@ export interface SecurityStoreAudit {
 
 export interface SecurityAccountAudit {
   accountId: string
-  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code' | 'openclaw' | 'today'
+  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code' | 'openclaw' | 'today' | 'rooter'
   partition: string
   transportProtocol: string
   credentialIsolation: string
@@ -1818,7 +1818,7 @@ export interface SecurityVaultStatus {
 
 export interface VaultStatusRequest {
   accountId?: string
-  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code' | 'openclaw' | 'today'
+  platformId?: 'meta-muse' | 'grok' | 'hark' | 'dot' | 'hermes' | 'antigravity' | 'cue' | 'ds-bot' | 'gemini' | 'gemini-web' | 'orca' | 'kiro' | 'claude-code' | 'openclaw' | 'today' | 'rooter'
 }
 
 export const CUE_CHANNELS = {

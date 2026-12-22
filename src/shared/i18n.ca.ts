@@ -3017,5 +3017,10 @@ export const CA: Record<string, string> = {
   "Stop treating this account as me": "Deixa de tractar aquest compte com a jo",
   "Message the bot from your own WeCom account, then pick it below. Your WeCom messages then count as you, the same as typing in Link; messages from other people still show as their WeCom account.": "Escriu al bot des del teu propi compte de WeCom i després tria'l a sota. Els teus missatges de WeCom comptaran com a teus, igual que escriure a Link; els missatges d'altres persones continuen apareixent amb el seu compte de WeCom.",
   "No messages yet": "Encara no hi ha missatges",
-  "{0} is me": "{0} sóc jo"
+  "{0} is me": "{0} sóc jo",
+  "Rooter Accounts": "Comptes de Rooter",
+  "Sign in to rooter.mcdonalds.cn (McDonald’s China AI assistant) with your company BOSS account. The sign-in stays in that account’s own browser profile; Link stores no credential of its own.": "Inicia la sessió a rooter.mcdonalds.cn (l'assistent d'IA de McDonald’s China) amb el compte BOSS de l'empresa. La sessió queda al perfil de navegador propi d'aquest compte; Link no desa cap credencial pròpia.",
+  "Add Rooter Account": "Afegeix un compte de Rooter",
+  "No Rooter account added yet": "Encara no hi ha cap compte de Rooter",
+  "Choose Add Rooter Account, then sign in with your company account in the window.": "Tria Afegeix un compte de Rooter i inicia la sessió amb el compte de l'empresa a la finestra."
 }

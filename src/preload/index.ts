@@ -48,6 +48,7 @@ import { PEER_SYNC_CHANNELS, type PeerInbound, type PeerSyncStateView } from '@s
 import { LINK_DEEP_LINK_CHANNELS, type LinkDeepLinkAction } from '@shared/linkDeepLink'
 import { KEEP_AWAKE_CHANNELS } from '@shared/keepAwake'
 import { LOGIN_ITEM_CHANNELS } from '@shared/loginItem'
+import { ROOTER_CHANNELS, type RooterEvent } from '@shared/rooter'
 import { ARTIFACT_CHANNELS } from '@shared/artifactProtocol'
 import { TASK_CHANNELS, type LinkTask } from '@shared/tasks'
 import {
@@ -207,6 +208,20 @@ const bridge: BotHubBridge = {
     rpc: (request) => ipcRenderer.invoke(TODAY_CHANNELS.rpc, request),
     openLogin: (accountId) => ipcRenderer.invoke(TODAY_CHANNELS.openLogin, accountId),
     cancelLogin: (accountId) => ipcRenderer.invoke(TODAY_CHANNELS.cancelLogin, accountId)
+  },
+  rooter: {
+    authStatus: (accountId) => ipcRenderer.invoke(ROOTER_CHANNELS.authStatus, accountId),
+    listAccounts: () => ipcRenderer.invoke(ROOTER_CHANNELS.listAccounts),
+    openLogin: (accountId) => ipcRenderer.invoke(ROOTER_CHANNELS.openLogin, accountId),
+    cancelLogin: (accountId) => ipcRenderer.invoke(ROOTER_CHANNELS.cancelLogin, accountId),
+    clearAuth: (accountId) => ipcRenderer.invoke(ROOTER_CHANNELS.clearAuth, accountId),
+    send: (request) => ipcRenderer.invoke(ROOTER_CHANNELS.send, request),
+    stop: (accountId, requestId) => ipcRenderer.invoke(ROOTER_CHANNELS.stop, accountId, requestId),
+    onEvent: (listener) => {
+      const handler = (_event: unknown, payload: RooterEvent) => listener(payload)
+      ipcRenderer.on(ROOTER_CHANNELS.event, handler)
+      return () => ipcRenderer.removeListener(ROOTER_CHANNELS.event, handler)
+    }
   },
   hermes: {
     configure: (request) => ipcRenderer.invoke(HERMES_CHANNELS.configure, request),

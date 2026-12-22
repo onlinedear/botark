@@ -427,6 +427,7 @@ export interface BotHubBridge {
   readonly hark: HarkBridge
   readonly dot: DotBridge
   readonly today?: TodayBridge
+  readonly rooter?: import('./rooter').RooterBridge
   readonly hermes: HermesBridge
   readonly antigravity: AntigravityBridge
   readonly geminiWeb?: GeminiWebBridge

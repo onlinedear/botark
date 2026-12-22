@@ -42,7 +42,8 @@ const LOGIN_CTA_LABEL: Record<PlatformId, string> = {
   kiro: 'Configure Kiro CLI connection',
   'claude-code': 'Configure Claude Code connection',
   openclaw: 'Configure OpenClaw gateway connection',
-  today: 'Sign in with Today'
+  today: 'Sign in with Today',
+  rooter: 'Sign in with Rooter'
 }
 
 // Raw English keys translated at render time (ui/Status.tsx's STATUS_LABEL freezes the startup locale).
@@ -112,6 +113,8 @@ export function AccountList({ bot, accounts }: AccountListProps) {
       case 'today':
         useBotStore.getState().setSettingsOpen(true, 'today-accounts')
         return
+      case 'rooter':
+        return useBotStore.getState().openRooterLogin(account.id)
     }
   }
 

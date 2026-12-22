@@ -96,7 +96,8 @@ async function purgeCredentials() {
     kiro: bridge?.acp,
     'claude-code': bridge?.acp,
     openclaw: bridge?.acp,
-    today: bridge?.today
+    today: bridge?.today,
+    rooter: bridge?.rooter
   }
   const grokSessionIds = listGrokAuthAccountIds()
   for (const id of grokSessionIds) {
@@ -141,7 +142,7 @@ async function purgeCredentials() {
       await bridge.webViews.clearPartition(id)
     })))
     // Include retained pool assignments and platform records outside the current Bot list.
-    await Promise.all((['dot', 'grok', 'cue', 'gemini', 'gemini-web', 'hermes', 'ds-bot', 'orca', 'today'] as const).map(async (platform) => {
+    await Promise.all((['dot', 'grok', 'cue', 'gemini', 'gemini-web', 'hermes', 'ds-bot', 'orca', 'today', 'rooter'] as const).map(async (platform) => {
       const auth = authBridges[platform]
       if (!auth?.clearAuth) return
       await attempt(PLATFORM_LABELS[platform], async () => {

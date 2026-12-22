@@ -102,6 +102,15 @@ export const PLATFORMS: readonly PlatformDescriptor[] = [
     homeUrl: 'https://today.ai'
   },
   {
+    id: 'rooter',
+    name: 'Rooter',
+    description: 'Rooter AI 助手 · 麦当劳中国（rooter.mcdonalds.cn），公司 BOSS 账号登录',
+    availability: 'available',
+    monogram: 'Ro',
+    homeUrl: 'https://rooter.mcdonalds.cn/',
+    loginUrl: 'https://rooter.mcdonalds.cn/'
+  },
+  {
     id: 'orca',
     name: 'Orca',
     description: 'Orca bots via the local orca CLI · chat with bots on this or a paired host',

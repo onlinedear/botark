@@ -12,7 +12,8 @@ export const PROXY_POOL_PLATFORMS: ReadonlySet<PlatformId> = new Set([
   'gemini-web',
   'antigravity',
   'cue',
-  'today'
+  'today',
+  'rooter'
 ])
 
 function nextAvailableName(taken: ReadonlySet<string>, base: string): string {

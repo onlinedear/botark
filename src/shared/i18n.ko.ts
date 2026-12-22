@@ -3031,5 +3031,10 @@ export const KO: Record<string, string> = {
   "Delete todo": "할 일 삭제",
   "No todos yet. Members like Kiro or Claude can add them during the discussion, or add one here.": "아직 할 일이 없어요. Kiro나 Claude 같은 멤버가 대화 중에 추가할 수 있고, 여기서 직접 추가할 수도 있어요.",
   "Todo list is full": "할 일 목록이 가득 찼어요",
-  "Add a todo": "할 일 추가"
+  "Add a todo": "할 일 추가",
+  "Rooter Accounts": "Rooter 계정",
+  "Sign in to rooter.mcdonalds.cn (McDonald’s China AI assistant) with your company BOSS account. The sign-in stays in that account’s own browser profile; Link stores no credential of its own.": "회사 BOSS 계정으로 rooter.mcdonalds.cn(맥도날드 중국 AI 어시스턴트)에 로그인해요. 로그인 상태는 그 계정 전용 브라우저 프로필에만 남고, Link는 자격 증명을 따로 저장하지 않아요.",
+  "Add Rooter Account": "Rooter 계정 추가",
+  "No Rooter account added yet": "아직 Rooter 계정이 없어요",
+  "Choose Add Rooter Account, then sign in with your company account in the window.": "Rooter 계정 추가를 누른 뒤 뜨는 창에서 회사 계정으로 로그인하세요."
 }
