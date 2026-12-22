@@ -141,7 +141,7 @@ describe('updater', () => {
     // click must open the release page rather than invoking a latched no-op again.
     await handlers.get(UPDATE_CHANNELS.install)!({})
     expect(autoUpdaterMock.quitAndInstall).toHaveBeenCalledTimes(1)
-    expect(openExternal).toHaveBeenCalledWith('https://github.com/onlinedear/botark/releases/tag/v0.23.0')
+    expect(openExternal).toHaveBeenCalledWith('https://github.com/onlinedear/link/releases/tag/v0.23.0')
   })
 
   it('surfaces background download failures so the banner does not stay stuck on downloading', async () => {
@@ -168,7 +168,7 @@ describe('updater', () => {
     // Download did not complete, so Install falls back to the release page rather than quitAndInstall.
     await handlers.get(UPDATE_CHANNELS.install)!({})
     expect(autoUpdaterMock.quitAndInstall).not.toHaveBeenCalled()
-    expect(openExternal).toHaveBeenCalledWith('https://github.com/onlinedear/botark/releases/tag/v0.23.0')
+    expect(openExternal).toHaveBeenCalledWith('https://github.com/onlinedear/link/releases/tag/v0.23.0')
   })
 
   it.each(['linux', 'darwin'] as const)('keeps an already-downloaded update installable on %s when a later check fails transiently', async (platform) => {

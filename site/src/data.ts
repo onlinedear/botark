@@ -16,7 +16,7 @@ export const RELEASE_URLS = {
   winX64: 'https://github.com/qybaihe/botark/releases/latest',
   androidApk: 'https://github.com/qybaihe/botark/releases/latest',
   linuxAppImage: 'https://github.com/qybaihe/botark/releases/latest',
-  iosRepo: 'https://github.com/qybaihe/botark/tree/main/ios/BotArk',
+  iosRepo: 'https://github.com/onlinedear/link/tree/main/ios/Link',
   repo: 'https://github.com/qybaihe/botark',
   discussions: 'https://github.com/qybaihe/botark/discussions'
 } as const

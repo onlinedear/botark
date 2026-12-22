@@ -40,11 +40,11 @@ Native **Jetpack Compose + Material 3 (Kotlin · Android 8.0+ / API 26+)** compa
 ## 🛠️ Install or Build from Source
 
 ### Option 1: Direct APK Install (Fastest)
-Download `BotArk-<version>-android.apk` directly from [**GitHub Releases**](https://github.com/qybaihe/botark/releases/latest) and install on any Android 8.0+ phone.
+Download `Link-<version>-android.apk` from [**link.cn.com**](https://link.cn.com/#download) and install on any Android 8.0+ phone.
 
 ### Option 2: Build from Source with Gradle / Android Studio
 ```bash
-cd android/BotArk
+cd android/Link
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 The compiled APK is output at `app/build/outputs/apk/debug/app-debug.apk`. To install onto a USB-connected phone:

@@ -18,11 +18,11 @@ resources/bin/
 xcuserdata/
 DerivedData/
 *.xcresult
-android/BotArk/.gradle/
-android/BotArk/build/
-android/BotArk/app/build/
-android/BotArk/local.properties
-android/BotArk/.idea/
+android/Link/.gradle/
+android/Link/build/
+android/Link/app/build/
+android/Link/local.properties
+android/Link/.idea/
 
 # Unlisted OTA install path for the iOS build
 website/.ota-slug

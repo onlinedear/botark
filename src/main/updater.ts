@@ -9,7 +9,7 @@ import { inspectMacCodeSignature } from './securityVault'
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 // Link's own fork; checking the original repo would offer BotArk as an "update".
 const GITHUB_OWNER = 'onlinedear'
-const GITHUB_REPO = 'botark'
+const GITHUB_REPO = 'link'
 const RELEASES_LATEST = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`
 const GITHUB_API_LATEST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`
 

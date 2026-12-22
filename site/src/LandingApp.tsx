@@ -1447,7 +1447,7 @@ export function LandingApp() {
                     <span>{L('iOS (SwiftUI)', 'iOS (SwiftUI)')}</span>
                   </div>
                   <span className="font-mono text-[10.5px] text-slate-400">
-                    ios/BotArk · Xcode
+                    ios/Link · Xcode
                   </span>
                 </a>
               </div>

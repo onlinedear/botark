@@ -10,7 +10,7 @@ BotArk is a local-only desktop client:
 
 ## Supported Versions
 
-Security fixes are shipped in the latest release on [GitHub Releases](https://github.com/qybaihe/botark/releases/latest).
+Security fixes are shipped in the latest release on [link.cn.com](https://link.cn.com/#download).
 
 | Version | Supported |
 | :--- | :--- |

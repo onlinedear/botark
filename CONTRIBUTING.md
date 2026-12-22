@@ -10,8 +10,8 @@ Thanks for helping make **BotArk** better! Whether you're fixing a UI bug, impro
 2. **Install & start hot reload**:
 
 ```bash
-git clone https://github.com/qybaihe/botark.git
-cd botark
+git clone https://github.com/onlinedear/link.git
+cd link
 npm ci
 npm run dev
 ```

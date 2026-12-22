@@ -136,7 +136,7 @@ module.exports = {
       provider: 'github',
       // Link's own releases; the original repo's would "update" Link back to BotArk.
       owner: 'onlinedear',
-      repo: 'botark',
+      repo: 'link',
       // CI creates the draft first and every platform job uploads into it,
       // then one final step publishes. No job ever creates the release, so
       // parallel uploads cannot race into a 422.

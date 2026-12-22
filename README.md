@@ -103,7 +103,7 @@
 
 ## 手机端
 
-iOS（SwiftUI，`ios/BotArk`）和 Android（Jetpack Compose，`android/BotArk`）客户端：
+iOS（SwiftUI，`ios/Link`）和 Android（Jetpack Compose，`android/Link`）客户端：
 
 - 可以单独使用，也可以扫码和桌面端配对，在局域网或 Tailscale 里端到端加密同步。
 - 不在一个网络时，可以经你自己的服务器中转。
@@ -131,8 +131,8 @@ npm install -g @agentclientprotocol/claude-agent-acp
 需要 Node.js 22.19 或更高版本（推荐 24，见 [`.nvmrc`](.nvmrc)）。
 
 ```bash
-git clone https://github.com/onlinedear/botark.git
-cd botark
+git clone https://github.com/onlinedear/link.git
+cd link
 npm ci
 npm run dev
 ```

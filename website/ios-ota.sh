@@ -23,7 +23,7 @@ REMOTE_DIR="/opt/link-ota/$SLUG"
 mkdir -p "$WORK"
 rm -f "$WORK"/out/*.ipa "$WORK"/out/manifest.plist 2>/dev/null || true
 
-cd "$ROOT/ios/BotArk"
+cd "$ROOT/ios/Link"
 xcodebuild archive -project BotArk.xcodeproj -scheme BotArk -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$WORK/Link.xcarchive" \
   -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" -quiet
@@ -47,7 +47,7 @@ xcodebuild -exportArchive -archivePath "$WORK/Link.xcarchive" -exportPath "$WORK
   -exportOptionsPlist "$WORK/export.plist" -allowProvisioningUpdates -quiet
 mv "$WORK"/out/*.ipa "$WORK/out/Link.ipa"
 
-ICON="$ROOT/ios/BotArk/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+ICON="$ROOT/ios/Link/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
 sips -Z 57 "$ICON" --out "$WORK/out/icon-57.png" >/dev/null
 sips -Z 512 "$ICON" --out "$WORK/out/icon-512.png" >/dev/null
 VERSION=$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleShortVersionString' "$WORK/Link.xcarchive/Info.plist")

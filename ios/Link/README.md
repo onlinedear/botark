@@ -48,14 +48,14 @@ Native **SwiftUI (iOS 17+)** companion app for **BotArk Desktop**, designed arou
 ### Run on Your iPhone or Simulator
 1. Open the Xcode project:
    ```bash
-   open ios/BotArk/BotArk.xcodeproj
+   open ios/Link/BotArk.xcodeproj
    ```
 2. Select the **BotArk** target → **Signing & Capabilities** → choose your personal Apple ID Team (free Apple ID works for personal device installation).
 3. Connect your iPhone via USB (or pick an iOS 17+ Simulator) and press **`⌘R`** to build and run!
 
 ### Regenerate Project & Run Unit Tests via CLI
 ```bash
-cd ios/BotArk
+cd ios/Link
 xcodegen generate
 xcodebuild test \
   -project BotArk.xcodeproj \
