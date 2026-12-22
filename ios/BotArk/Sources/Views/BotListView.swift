@@ -61,6 +61,13 @@ struct BotListView: View {
                 .sheet(isPresented: $showTasks) {
                     TasksBoardView(store: store, onOpenChat: onSelectBot)
                 }
+                .task {
+                    // Device test hook (like the other BOTARK_TEST_* switches): open the task board.
+                    if ProcessInfo.processInfo.environment["BOTARK_TEST_OPEN_TASKS"] != nil {
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        showTasks = true
+                    }
+                }
             }
         }
     }

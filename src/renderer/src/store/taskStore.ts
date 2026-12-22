@@ -91,8 +91,19 @@ export function startTaskSync(): () => void {
   const bridge = getBridge()?.tasks
   if (!bridge || started) return () => undefined
   started = true
-  void bridge.list().then((tasks) => useTasks.setState({ tasks })).catch(() => undefined)
+  void bridge.list().then((tasks) => {
+    useTasks.setState({ tasks })
+    for (const task of tasks) if (task.state !== 'closed') void refreshTaskStats(task.id)
+  }).catch(() => undefined)
   const off = bridge.onChanged((tasks) => useTasks.setState({ tasks }))
+  // A task's agent finished a turn: re-read its diff, also when the board is closed
+  // (the phone shows these numbers too).
+  const unsubTurns = useBotStore.subscribe((s, prev) => {
+    if (s.typing === prev.typing) return
+    for (const task of useTasks.getState().tasks) {
+      if (task.state !== 'closed' && prev.typing[task.botId] && !s.typing[task.botId]) void refreshTaskStats(task.id)
+    }
+  })
   // Opening a chat (or the workspace canvas) leaves the board.
   const unsub = useBotStore.subscribe((s, prev) => {
     if (useTasks.getState().boardOpen && !keepBoardOpen && (s.selectedBotId !== prev.selectedBotId || (s.canvasOpen && !prev.canvasOpen) || (s.settingsOpen && !prev.settingsOpen))) {
@@ -103,5 +114,6 @@ export function startTaskSync(): () => void {
     started = false
     off()
     unsub()
+    unsubTurns()
   }
 }
