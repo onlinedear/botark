@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Link · 把你的 AI Agent 连在一起</title>
-  <meta name="description" content="Link 是一个本地优先的桌面客户端：把 Grok、Gemini、Kiro CLI、Claude Code 等十几家 AI Agent 收进一个窗口，并让它们在群聊里接力协作。零服务器，凭证只存在你的电脑上。" />
+  <meta name="description" content="Link 是一个本地优先的桌面客户端：把 Kiro CLI、Claude Code、OpenClaw、Grok、Gemini 等十五家 AI Agent 收进一个窗口，让它们在群聊里接力协作，在各自的 git 分支里并行干活。凭证只存在你的电脑上。" />
   <meta name="theme-color" content="#F6F3EE" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#121316" media="(prefers-color-scheme: dark)" />
   <meta property="og:type" content="website" />
@@ -16,7 +16,7 @@
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="/assets/link-icon.svg" />
   <link rel="apple-touch-icon" href="/assets/link-icon-1024.png" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=20261222" />
 </head>
 <body>
   <header class="nav" id="top">
@@ -28,6 +28,7 @@
       <nav class="nav-links" aria-label="页面导航">
         <a href="#agents">Agent</a>
         <a href="#rooms">群聊协作</a>
+        <a href="#tasks">任务</a>
         <a href="#privacy">隐私</a>
         <a href="#download">下载</a>
       </nav>
@@ -41,8 +42,8 @@
         <p class="eyebrow reveal">桌面客户端 · macOS / Windows · Android</p>
         <h1 class="reveal">把你的 AI Agent<br />连在一起。</h1>
         <p class="lede reveal">
-          Grok、Gemini、Kiro CLI、Claude Code……每家都有自己的窗口和账号。
-          Link 把它们收进同一个工作台，还能拉进一个群里，让它们互相转交、向你提问、分好待办，最后交出一份定稿。
+          Kiro CLI、Claude Code、Grok、Gemini……每家都有自己的窗口和账号。
+          Link 把它们收进同一个工作台，拉进一个群里互相转交、向你提问、交出定稿；也能把一件事交给某个 Agent，让它在自己的 git 分支里做完，你审过再合并。
         </p>
         <div class="cta reveal">
           <a class="btn btn-primary" href="#download">下载 Link</a>
@@ -65,12 +66,13 @@
       <div class="wrap">
         <div class="section-head reveal">
           <p class="kicker">01 · Agent</p>
-          <h2>十二家 Agent，一个窗口。</h2>
-          <p>网页上的 Agent 用你自己的账号登录；装在本机的编程 CLI 通过开放协议 ACP 接入。每个账号各自隔离，互不串号。</p>
+          <h2>十五家 Agent，一个窗口。</h2>
+          <p>网页上的 Agent 用你自己的账号登录；装在本机的编程 CLI 通过开放协议 ACP 接入；自己部署的 Hermes、OpenClaw 填上地址就能用。每个账号各自隔离，互不串号。</p>
         </div>
         <ul class="agents reveal" role="list">
           <li><img src="/assets/agents/kiro.svg" alt="" width="44" height="44" loading="lazy" /><span>Kiro CLI</span><em>本机 CLI</em></li>
           <li><span class="bare"><img src="/assets/agents/claude-code.svg" alt="" width="44" height="44" loading="lazy" /></span><span>Claude Code</span><em>本机 CLI</em></li>
+          <li><span class="bare"><img src="/assets/agents/openclaw.svg" alt="" width="44" height="44" loading="lazy" /></span><span>OpenClaw</span><em>自托管</em></li>
           <li><img src="/assets/agents/grok.png" alt="" width="44" height="44" loading="lazy" /><span>Grok Bot</span><em>网页账号</em></li>
           <li><img src="/assets/agents/gemini.svg" alt="" width="44" height="44" loading="lazy" /><span>Gemini</span><em>API Key / 网页</em></li>
           <li><img src="/assets/agents/antigravity.png" alt="" width="44" height="44" loading="lazy" /><span>Antigravity</span><em>网页账号</em></li>
@@ -81,6 +83,8 @@
           <li><img src="/assets/agents/orca.svg" alt="" width="44" height="44" loading="lazy" /><span>Orca</span><em>本机</em></li>
           <li><img src="/assets/agents/cue.svg" alt="" width="44" height="44" loading="lazy" /><span>Cue</span><em>网页账号</em></li>
           <li><img src="/assets/agents/ds-bot.svg" alt="" width="44" height="44" loading="lazy" /><span>DS Bot</span><em>网页账号</em></li>
+          <li><img src="/assets/agents/today.png" alt="" width="44" height="44" loading="lazy" /><span>Today</span><em>网页账号</em></li>
+          <li><img src="/assets/agents/rooter.png" alt="" width="44" height="44" loading="lazy" /><span>Rooter</span><em>企业账号</em></li>
         </ul>
         <div class="split">
           <article class="card reveal">
@@ -88,14 +92,20 @@
             <p>Kiro CLI、Claude Code 在你的电脑上运行，用你本机的登录和文件。Link 只是启动它们、显示回复，可以选模型、选模式，重启后接着原来的会话聊。</p>
             <pre class="code" aria-label="接入命令示例"><span class="dim">$</span> kiro-cli acp
 <span class="dim">$</span> claude-agent-acp</pre>
+            <p>每轮回复下面有一行用量，改过的文件也会列出来，带增删行数：</p>
+            <div class="usage" aria-label="用量和改动文件示意">
+              <p class="usage-line"><span>0.331 credits</span><span>7.2s</span><span>上下文 3%</span></p>
+              <p class="usage-files">改动了 1 个文件 <b class="plus">+5</b> <b class="minus">−1</b> · <code>README.md</code></p>
+            </div>
           </article>
           <article class="card reveal">
             <h3>危险操作先问你</h3>
-            <p>Agent 要写文件、跑命令时，Link 弹出确认卡片。你可以要求 Kiro 每一步都先问；Claude Code 默认在编辑和执行命令前询问。</p>
+            <p>Agent 要写文件、跑命令时，Link 弹出确认卡片，键盘就能处理：⏎ 允许一次，⌘⏎ 本任务内允许，⌥⏎ 始终允许，Esc 拒绝。输入框里有字时，回车照常发消息，不会误批。</p>
             <div class="approval" aria-label="确认卡片示意">
-              <p class="approval-title">Kiro CLI 请求运行命令：<code>ls</code></p>
-              <div class="approval-actions"><span class="chip chip-solid">允许</span><span class="chip">拒绝</span><span class="chip">总是拒绝</span></div>
+              <p class="approval-title">Kiro CLI 请求写入文件：<code>src/app.ts</code></p>
+              <div class="approval-actions"><span class="chip chip-solid">允许一次 <kbd>⏎</kbd></span><span class="chip">本任务内允许 <kbd>⌘⏎</kbd></span><span class="chip">拒绝 <kbd>Esc</kbd></span></div>
             </div>
+            <p>模型服务限流或临时出错时，如果这一轮还没输出、没调用工具，Link 会自动重试，不用你再发一遍。</p>
           </article>
         </div>
       </div>
@@ -127,7 +137,7 @@
           </li>
         </ol>
         <div class="tools reveal">
-          <p class="tools-title">八个协作工具</p>
+          <p class="tools-title">十一个协作工具</p>
           <dl>
             <div><dt>room_members</dt><dd>查看群成员和各自的权限</dd></div>
             <div><dt>room_read</dt><dd>读最近的群消息</dd></div>
@@ -137,16 +147,89 @@
             <div><dt>room_todos</dt><dd>查看共享待办</dd></div>
             <div><dt>room_todo_add</dt><dd>添加待办，可指定负责人</dd></div>
             <div><dt>room_todo_update</dt><dd>更新状态、内容或负责人</dd></div>
+            <div><dt>room_schedules</dt><dd>查看定时任务</dd></div>
+            <div><dt>room_schedule_create</dt><dd>登记一次性或重复的定时任务</dd></div>
+            <div><dt>room_schedule_cancel</dt><dd>取消定时任务</dd></div>
           </dl>
           <p class="note">工具服务只监听本机，每个成员一把独立令牌。不支持工具的 Agent 照样能进群，按原来的文字约定接力。</p>
+        </div>
+        <div class="feats reveal">
+          <article>
+            <h3>每次 @ 都看得见</h3>
+            <p>输入框上方一排状态：排队中、回复中（带计时）、已回复、失败、已停止。谁卡住了一眼就知道。</p>
+          </article>
+          <article>
+            <h3>到上限可以接着跑</h3>
+            <p>Agent 之间默认最多接力 8 轮，防止来回空转。到上限时点「继续 8 轮」，从停下的地方接着做，原来的任务说明不变。</p>
+          </article>
+          <article>
+            <h3>每晚整理群记忆</h3>
+            <p>打开后，每天凌晨让群里的 Agent 把仍然有效的结论写成摘要，放进群记忆。你自己写的备注不会被改。</p>
+          </article>
+          <article>
+            <h3>连上企业微信</h3>
+            <p>把企业微信的会话绑到一个群，两边消息互通。别人发来的消息会标明来源，冒充不了你。</p>
+          </article>
         </div>
       </div>
     </section>
 
-    <section class="section" id="privacy">
+    <section class="section" id="tasks">
       <div class="wrap">
         <div class="section-head reveal">
-          <p class="kicker">03 · 隐私</p>
+          <p class="kicker">03 · 任务</p>
+          <h2>一件事交给一个 Agent，<br />在它自己的分支里做完。</h2>
+          <p>在任务看板里新建任务，选 Kiro CLI 或 Claude Code，写一句要做什么。Link 从当前分支开一个独立的 git 工作树，Agent 只在里面改代码、提交。你审过点「完成并合并」，或者「放弃」，工作树和分支都会清理干净。</p>
+        </div>
+        <div class="board reveal" aria-label="任务看板示意">
+          <div class="board-col">
+            <p class="board-head">待办 <span>1</span></p>
+            <div class="task"><b>补齐设置页的英文文案</b><span>Claude Code</span><code>task/claude/8f2a1c</code></div>
+          </div>
+          <div class="board-col">
+            <p class="board-head">进行中 <span>1</span></p>
+            <div class="task"><b>给 README 加一节用法说明</b><span>Kiro CLI</span><code>task/kiro/3b9e07</code><em class="tag tag-coral">等你审批</em></div>
+          </div>
+          <div class="board-col">
+            <p class="board-head">待审阅 <span>1</span></p>
+            <div class="task"><b>加一个 CHANGELOG</b><span>Kiro CLI · 1 个文件 <b class="plus">+5</b> · 1 个提交</span><code>task/kiro/b40cbf</code><em class="tag tag-ink">完成并合并</em></div>
+          </div>
+          <div class="board-col">
+            <p class="board-head">已完成 <span>2</span></p>
+            <div class="task task-done"><b>修复登录后的跳转</b><span>已合并</span></div>
+            <div class="task task-done"><b>换一套图标</b><span>已放弃，工作树和分支已删除</span></div>
+          </div>
+        </div>
+        <ul class="board-notes reveal" role="list">
+          <li><b>改不到别处</b>Agent 想写工作树以外的文件，会被直接拒绝，不会弹出来等你点。</li>
+          <li><b>合并前先检查</b>Agent 还在干活、有没提交的改动、主目录不干净，都会先停下来告诉你；合并冲突会自动撤销并列出冲突文件。</li>
+          <li><b>可以并行</b>最多同时进行 4 个任务，每个任务一个独立的 Agent 进程，互不干扰。</li>
+        </ul>
+        <div class="feats reveal">
+          <article>
+            <h3>定时任务</h3>
+            <p>跟 Agent 说「每天 9 点汇总一下 CI」，它会自己登记。群聊和一对一聊天都能用，也可以手动添加、暂停、取消。错过的不补跑。</p>
+          </article>
+          <article>
+            <h3>作品预览窗</h3>
+            <p>Agent 写出的 HTML、SVG 一键预览，页面在沙箱里运行。点选页面上的元素写批注，再发回给 Agent 修改。</p>
+          </article>
+          <article>
+            <h3>有任务时不休眠</h3>
+            <p>企业微信连着或有 Agent 在干活时，阻止电脑空闲睡眠，屏幕照常熄灭。可以只在接电源时生效。</p>
+          </article>
+          <article>
+            <h3>开机自启</h3>
+            <p>登录电脑后自动打开 Link，可以选择在后台启动，定时任务和手机连接都不用等你手动打开。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="privacy">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">04 · 隐私</p>
           <h2>没有服务器，也就没有中间人。</h2>
         </div>
         <div class="grid3">
@@ -157,16 +240,17 @@
         <div class="mobile reveal">
           <div>
             <h3>手机上也能用</h3>
-            <p>iOS 和 Android 客户端可以单独使用，也可以扫码和桌面端配对，在局域网或 Tailscale 里端到端加密同步。</p>
+            <p>iOS 和 Android 客户端可以单独使用，也可以扫码和桌面端配对，在局域网或 Tailscale 里端到端加密同步；不在一个网络时，可以经你自己的服务器中转。配对后，手机上能和电脑上的 Kiro、Claude 聊天、批审批，看任务看板和每轮用量。</p>
+            <p>两台电脑之间也能直接配对，互发私信，不经过任何服务器。</p>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section section-alt" id="download">
+    <section class="section" id="download">
       <div class="wrap">
         <div class="section-head reveal">
-          <p class="kicker">04 · 下载</p>
+          <p class="kicker">05 · 下载</p>
           <h2>下载 Link。</h2>
           <p>预览版 0.23.0（f800bec）。Mac、Windows 和 Android 都可以下载了。</p>
         </div>
@@ -218,7 +302,7 @@
   <footer class="footer">
     <div class="wrap footer-inner">
       <div class="brand brand-sm"><img src="/assets/link-icon.svg" alt="" width="22" height="22" /><span>Link</span></div>
-      <p>基于开源项目 <a href="https://github.com/qybaihe/botark" rel="noopener">BotArk</a> 改造，MIT 许可。文中各平台的名称和标识归其各自所有者。</p>
+      <p>开源软件，MIT 许可。文中各平台的名称和标识归其各自所有者。</p>
     </div>
   </footer>
 
