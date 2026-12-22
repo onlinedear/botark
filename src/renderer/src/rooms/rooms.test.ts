@@ -12,6 +12,8 @@ import {
   addMemberToRoom,
   clearRoomTranscript,
   continueRoom,
+  curateRoomMemory,
+  runDueCurations,
   deleteRoom,
   flushRoomPersistence,
   renameRoom,
@@ -26,7 +28,7 @@ import {
 const members = ['Muse', 'Dot'].map((name) => ({ name, botId: name, platform: 'dot' as const, accountId: name, cursor: 0 }))
 function fixture(
   mode: CollabRoom['mode'],
-  respond: (m: OutgoingMessage) => Promise<string | Pick<IncomingMessage, 'text' | 'sessionId' | 'media'>>,
+  respond: (m: OutgoingMessage) => Promise<string | Pick<IncomingMessage, 'text' | 'sessionId' | 'media' | 'turnUsage'>>,
   limit = 8,
   roster: RoomMember[] = members
 ) {
@@ -1170,4 +1172,51 @@ it('clears a pending continuation when the human sends a new message', async () 
   useRooms.setState((s) => ({ continuations: { ...s.continuations, room: { items: [{ botId: 'Dot', triggerId: 'gone' }] } } }))
   await submitBrief('room', '@Muse new task')
   expect(useRooms.getState().continuations['room']).toBeUndefined()
+})
+
+it('tracks each @ turn: done, failed, and members left waiting at the round limit', async () => {
+  fixture('auto', async (msg) => {
+    if (msg.accountId === 'Muse') throw new Error('transport timeout')
+    return '@Muse retry'
+  })
+  await submitBrief('room', '@Muse @Dot review')
+  const items = useRooms.getState().dispatches['room']!.items
+  expect(items.map((d) => [d.name, d.status, d.round])).toEqual([['Muse', 'failed', 1], ['Dot', 'done', 2]])
+  expect(items[0]!.detail).toContain('transport timeout')
+
+  fixture('auto', async (msg) => (msg.accountId === 'Muse' ? '@Dot 请继续？' : '@Muse 请继续？'), 1)
+  await submitBrief('room', '@Muse start')
+  expect(useRooms.getState().dispatches['room']!.items.map((d) => [d.name, d.status])).toEqual([['Muse', 'done'], ['Dot', 'waiting']])
+})
+
+it('curates room memory through the curator agent, in its own session, keeping the human notes', async () => {
+  const roster: RoomMember[] = [{ name: 'Kiro', botId: 'kiro', platform: 'kiro', accountId: 'acc-k', cursor: 0 }]
+  fixture('auto', async () => 'unused', 8, roster)
+  const calls: Array<Record<string, unknown>> = []
+  vi.stubGlobal('window', { electron: { acp: { rpc: async (req: Record<string, unknown>) => {
+    calls.push(req)
+    return { ok: true, data: { text: 'Summary:\n- Postgres, not MySQL\n- schema in db/schema.sql' } }
+  } } } })
+  useRooms.setState((s) => ({ rooms: s.rooms.map((r) => ({
+    ...r,
+    messages: [{ id: 'm1', author: 'User', text: 'Use Postgres' }],
+    memory: { version: 1, coveredCount: 0, foldedCount: 0, digest: [], decisions: [], artifacts: [], notes: 'Budget: 2 weeks', updatedAt: 0 },
+    curation: { enabled: true }
+  })) }))
+  const now = new Date(2026, 11, 22, 9).getTime()
+  expect(await curateRoomMemory('room', now)).toBe(true)
+  expect(calls[0]).toMatchObject({ accountId: 'acc-k', op: 'sendMessage', conversationId: 'room-turn-curate:room' })
+  const room = useRooms.getState().rooms[0]!
+  expect(room.memory?.notes).toMatch(/^Budget: 2 weeks\n--- (?:自动整理|Auto-curated)[^\n]*---\n- Postgres, not MySQL\n- schema in db\/schema\.sql$/)
+  expect(room.curation).toMatchObject({ enabled: true, lastRunAt: now, lastMessageId: 'm1' })
+  // Nothing new since: not due again, even the next night.
+  runDueCurations(now + 24 * 3600_000)
+  expect(calls).toHaveLength(1)
+  vi.unstubAllGlobals()
+})
+
+it('keeps the turn usage a member reported on its room post', async () => {
+  fixture('manual', async () => ({ text: '[FINAL]\ndone', turnUsage: { totalTokens: 1200, cost: { amount: 0.01, currency: 'USD' } } }))
+  await submitBrief('room', '@Muse go')
+  expect(useRooms.getState().rooms[0]!.messages.at(-1)).toMatchObject({ author: 'Muse', turnUsage: { totalTokens: 1200 } })
 })

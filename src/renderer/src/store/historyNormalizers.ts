@@ -508,7 +508,8 @@ export function mergeIncomingReply(
     widgets: incoming.widgets?.length ? incoming.widgets : prev?.widgets,
     tools: incoming.tools?.length ? incoming.tools : prev?.tools,
     media: prevMediaMerge(prev?.media, incoming.media),
-    richWidgets: incoming.richWidgets?.length ? incoming.richWidgets : prev?.richWidgets
+    richWidgets: incoming.richWidgets?.length ? incoming.richWidgets : prev?.richWidgets,
+    ...(incoming.turnUsage ?? prev?.turnUsage ? { turnUsage: incoming.turnUsage ?? prev?.turnUsage } : {})
   }
   return message
 }

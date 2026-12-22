@@ -61,6 +61,8 @@ export interface RoomMessage {
   createdAt?: number
   /** A member asked the human (room_ask_human); `options` render as answer buttons. */
   question?: { options?: string[] }
+  /** Coding agents: tokens / cost / context reported for this turn. */
+  turnUsage?: import('@shared/turnUsage').TurnUsage
 }
 
 export type RoomTodoStatus = 'open' | 'doing' | 'done'
@@ -96,8 +98,12 @@ export interface CollabRoom {
   finalId?: string
   createdAt?: number
   todos?: RoomTodo[]
+  /** Scheduled tasks (rooms/schedules.ts). */
+  schedules?: import('./schedules').RoomSchedule[]
   /** Bounded local memory covering earlier turns beyond the raw recent window. */
   memory?: RoomMemory
+  /** Nightly memory curation by a local agent (rooms/memoryCuration.ts). */
+  curation?: import('./memoryCuration').RoomCuration
 }
 
 /** The member question the human has not answered yet: the room's latest visible post. */
@@ -578,12 +584,14 @@ export function turnPrompt(
             : 'Answer the administrator’s request. Your reply returns to the administrator for review.'
           : canDelegate ? 'Review, revise and choose a writer as needed.' : 'Reply to the human brief.',
         usesTools && (
-          'You have Link room tools (MCP server "botark-room"): room_members, room_read, room_todos, room_todo_add, room_todo_update' +
+          'You have Link room tools (MCP server "botark-room"): room_members, room_read, room_todos, room_todo_add, room_todo_update, ' +
+          'room_schedules, room_schedule_create, room_schedule_cancel' +
           (canDelegate ? ', room_handoff' : '') + (canFinish ? ', room_finish, room_ask_human' : '') + '. ' +
           (canDelegate ? 'To ask teammates to speak next, call room_handoff with their exact names and your request. ' : '') +
           (canFinish ? 'When no teammate needs to speak anymore, call room_finish with the complete final answer. ' +
             'When only the human can decide something, call room_ask_human with one question (and options if it is a choice); the round pauses until they answer. ' : '') +
           'Use the shared todos to split and track multi-step work. ' +
+          'When the user wants something done later or repeatedly, call room_schedule_create instead of promising to remember. ' +
           'Call at most one of the routing tools (handoff, finish, ask) per turn, then end your turn with a short reply. Do not write [HANDOFF] or [FINAL] markers.'
         ),
         !usesTools && canDelegate && (compactFrame

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AcpMainEvent } from '@shared/ipc'
-import { AcpAgent, AcpAgentError } from './acpAgent'
+import { AcpAgent, AcpAgentError, isTransientUpstreamError } from './acpAgent'
 import type { AcpPreset } from './acpPresets'
 
 const FAKE_AGENT = fileURLToPath(new URL('./fixtures/fakeAcpAgent.mjs', import.meta.url))
@@ -27,7 +27,7 @@ const askPreset: AcpPreset = {
 
 function makeAgent(
   env?: Record<string, string>,
-  extra?: Partial<Pick<ConstructorParameters<typeof AcpAgent>[0], 'preset' | 'access' | 'model' | 'mode'>>
+  extra?: Partial<Pick<ConstructorParameters<typeof AcpAgent>[0], 'preset' | 'access' | 'model' | 'mode' | 'retryDelaysMs'>>
 ) {
   const events: AcpMainEvent[] = []
   const saved: Array<[string, string]> = []
@@ -94,6 +94,67 @@ describe('AcpAgent', () => {
     expect(agent.listPermissions()).toEqual([])
     const final = events.filter((e) => e.type === 'stream').at(-1) as Extract<AcpMainEvent, { type: 'stream' }>
     expect(final.tools).toEqual([{ id: 't1', name: 'Run ls', status: 'completed', summary: 'execute' }])
+  })
+
+  it('refuses edits outside a task worktree without asking, and asks for ones inside', async () => {
+    const fence = '/tmp/link-fence/worktree'
+    const events: AcpMainEvent[] = []
+    const agent = new AcpAgent({ accountId: 'acc_task', preset, binaryPath: process.execPath, cwd: process.cwd(), writeFence: fence, emit: (e) => events.push(e) })
+    agents.push(agent)
+    const outside = await agent.prompt({ conversationId: 'bot_task', requestId: 'r1', text: 'write /tmp/link-fence/main/outside.txt' })
+    expect(outside.text).toBe('chose:no')
+    expect(agent.listPermissions()).toEqual([])
+    expect(events.some((e) => e.type === 'activity' && e.activityCode === 'acp-fence')).toBe(true)
+
+    const inside = agent.prompt({ conversationId: 'bot_task', requestId: 'r2', text: `write file://${fence}/src/a.ts` })
+    const pending = await waitFor(() => (agent.listPermissions().length ? agent.listPermissions() : undefined))
+    expect(agent.decide(pending[0]!.id, 'yes')).toBe(true)
+    expect((await inside).text).toBe('chose:yes')
+  })
+
+  it('reports per-turn usage: tokens, this turn cost from the cumulative one, context share', async () => {
+    const { agent, events } = makeAgent()
+    const final = () => events.filter((e) => e.type === 'stream').at(-1) as Extract<AcpMainEvent, { type: 'stream' }>
+    await agent.prompt({ conversationId: 'c-usage', requestId: 'u1', text: 'usage' })
+    expect(final().usage).toEqual({ inputTokens: 10, outputTokens: 20, totalTokens: 30, cost: { amount: 0.75, currency: 'USD' }, contextPercent: 20 })
+    await agent.prompt({ conversationId: 'c-usage', requestId: 'u2', text: 'usage' })
+    expect(final().usage?.cost).toEqual({ amount: 0.25, currency: 'USD' })
+    await agent.prompt({ conversationId: 'c-usage', requestId: 'u3', text: 'kiro usage' })
+    expect(final().usage).toEqual({ cost: { amount: 0.2, currency: 'credits' }, contextPercent: 3.5, elapsedMs: 2100 })
+    await agent.prompt({ conversationId: 'c-usage', requestId: 'u4', text: 'hello' })
+    expect(final().usage).toBeUndefined()
+  })
+
+  it('retries a turn that failed upstream before doing anything', async () => {
+    const { agent, events } = makeAgent(undefined, { retryDelaysMs: [10, 10] })
+    const result = await agent.prompt({ conversationId: 'c-flaky', requestId: 'f1', text: 'flaky 2' })
+    expect(result.text).toBe('ok after 3')
+    const retries = events.filter((e) => e.type === 'activity' && e.activityCode === 'acp-retry')
+    expect(retries).toHaveLength(2)
+  })
+
+  it('does not retry after a tool ran, on quota errors, or past the retry budget', async () => {
+    const { agent } = makeAgent(undefined, { retryDelaysMs: [10] })
+    await expect(agent.prompt({ conversationId: 'c-tool', requestId: 'f2', text: 'flaky 1 tool' })).rejects.toThrow(/529/)
+    await expect(agent.prompt({ conversationId: 'c-quota', requestId: 'f3', text: 'flaky 1 quota' })).rejects.toThrow(/Quota/)
+    await expect(agent.prompt({ conversationId: 'c-many', requestId: 'f4', text: 'flaky 2' })).rejects.toThrow(/529/)
+  })
+
+  it('stops a retry wait on cancel', async () => {
+    const { agent } = makeAgent(undefined, { retryDelaysMs: [60_000] })
+    const turn = agent.prompt({ conversationId: 'c-wait', requestId: 'f5', text: 'flaky 1' })
+    await new Promise((r) => setTimeout(r, 300))
+    expect(agent.cancel('f5')).toBe(1)
+    await expect(turn).resolves.toMatchObject({ stopReason: 'cancelled' })
+  })
+
+  it('classifies upstream errors', () => {
+    expect(isTransientUpstreamError({ code: -32603, message: 'Internal error', data: { details: 'HTTP 503 Service Unavailable' } })).toBe(true)
+    expect(isTransientUpstreamError({ code: -32603, message: 'ThrottlingException: rate exceeded' })).toBe(true)
+    expect(isTransientUpstreamError({ code: -32003, message: 'rate limited' })).toBe(false)
+    expect(isTransientUpstreamError({ code: -32603, message: '429 usage limit reached, resets at 5pm' })).toBe(false)
+    expect(isTransientUpstreamError({ code: -32603, message: 'Not logged in · Please run /login' })).toBe(false)
+    expect(isTransientUpstreamError(new Error('file not found'))).toBe(false)
   })
 
   it('maps a deny decision without an option id to the reject option', async () => {

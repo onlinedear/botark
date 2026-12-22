@@ -1,4 +1,5 @@
 import { desktopCopy } from '@/lib/desktopCopy'
+import { useArtifactPreview } from '@/components/artifact/artifactStore'
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { adapterRegistry } from '@adapters/registry'
 import { ChatArea } from '@/components/chat/ChatArea'
@@ -8,6 +9,10 @@ import { PeerDmView } from '@/components/peers/PeerDmView'
 import { PeerPairingDialog } from '@/components/peers/PeerPairingDialog'
 import { Sidebar } from '@/components/sidebar/Sidebar'
 import { usePeerSelection } from '@/services/peerSelection'
+// Starts the 1-on-1 schedule runner and answers agents' schedule tool calls.
+import '@/store/chatSchedules'
+import { startTaskSync, useTasks } from '@/store/taskStore'
+import { TasksBoard } from '@/components/tasks/TasksBoard'
 import type { LinkDeepLinkAction } from '@shared/linkDeepLink'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { UpdateBanner } from '@/components/update/UpdateBanner'
@@ -23,6 +28,7 @@ import { useBotStore } from '@/store/botStore'
 import { startPrefsSync, usePrefsStore } from '@/store/prefsStore'
 import { usePromptStore } from '@/store/promptStore'
 
+const ArtifactPreviewDialog = lazy(() => import('@/components/artifact/ArtifactPreviewDialog').then(({ ArtifactPreviewDialog }) => ({ default: ArtifactPreviewDialog })))
 const PromptLibraryDialog = lazy(() => import('@/components/chat/PromptLibraryDialog').then(({ PromptLibraryDialog }) => ({ default: PromptLibraryDialog })))
 const SettingsView = lazy(() => import('@/components/settings/SettingsView').then(({ SettingsView }) => ({ default: SettingsView })))
 const RoomView = lazy(() => import('@/rooms/RoomView').then(({ RoomView }) => ({ default: RoomView })))
@@ -53,9 +59,11 @@ export default function App() {
   usePrefsStore((s) => s.locale)
   const settingsOpen = useBotStore((s) => s.settingsOpen)
   const canvasOpen = useBotStore((s) => s.canvasOpen)
+  const taskBoardOpen = useTasks((s) => s.boardOpen)
   const addBotOpen = useBotStore((s) => s.addBotOpen)
   const onboardingOpen = useBotStore((s) => s.onboardingOpen)
   const libraryOpen = usePromptStore((s) => s.libraryOpen)
+  const artifactOpen = useArtifactPreview((s) => Boolean(s.current))
   const paletteOpen = useBotStore((s) => s.paletteOpen)
   const selectedBotId = useBotStore((s) => s.selectedBotId)
   const selectedPeerId = usePeerSelection((s) => s.selectedPeerId)
@@ -216,6 +224,7 @@ export default function App() {
   }, [])
 
   useEffect(() => startPrefsSync(), [])
+  useEffect(() => startTaskSync(), [])
   useEffect(() => {
     const workspace = getBridge()?.workspace
     if (!workspace?.manage) return
@@ -303,7 +312,11 @@ export default function App() {
           main={
             <ErrorBoundary surface={settingsOpen ? desktopCopy("管理控制台", "Management Console") : desktopCopy("对话区", "Conversation")} resetKey={settingsOpen ? 'settings' : canvasOpen ? 'canvas' : selectedPeerId ?? selectedBotId}>
               <Suspense fallback={null}>
-                {settingsOpen ? <SettingsView /> : canvasOpen ? (
+                {settingsOpen ? <SettingsView /> : taskBoardOpen && !canvasOpen ? (
+                  <ErrorBoundary surface={desktopCopy("任务看板", "Task board")} resetKey="tasks">
+                    <TasksBoard />
+                  </ErrorBoundary>
+                ) : canvasOpen ? (
                   <ErrorBoundary surface={desktopCopy("工作台", "Workspace")} resetKey="canvas">
                     <WorkspaceCanvas />
                   </ErrorBoundary>
@@ -328,6 +341,9 @@ export default function App() {
       </OnDemandMount>
       <OnDemandMount open={libraryOpen}>
         <PromptLibraryDialog />
+      </OnDemandMount>
+      <OnDemandMount open={artifactOpen}>
+        <ArtifactPreviewDialog />
       </OnDemandMount>
       <OnDemandMount open={paletteOpen}>
         <CommandPalette />

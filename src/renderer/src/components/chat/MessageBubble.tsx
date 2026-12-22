@@ -18,6 +18,8 @@ import { SessionInteractiveCard } from './SessionInteractiveCard'
 import { triggerShareConversation } from './ShareConversationDialog'
 import { t } from '@/lib/i18n'
 import { TurnFilesCard } from './TurnFilesCard'
+import { TurnUsageLabel } from './TurnUsageLabel'
+import { ArtifactSendBackContext, insertIntoComposer } from '@/components/artifact/artifactStore'
 
 const ARTICLE_ICON = <FileText className="size-4" aria-hidden />
 const OPEN_PANEL_ICON = <Maximize2 className="size-3" />
@@ -1024,6 +1026,7 @@ export const MessageBubble = memo(function MessageBubble({
     )
   }
 
+  const sendBackToComposer = useCallback((text: string) => insertIntoComposer(message.botId, text), [message.botId])
   const quoteReplyMessage = () => {
     const entryId = message.id.replace(/^grok_(u_)?/, '')
     const rawSnippet = (message.text || '').replace(/\s+/g, ' ').trim()
@@ -1038,6 +1041,7 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   return (
+    <ArtifactSendBackContext.Provider value={sendBackToComposer}>
     <div className={cn('flex flex-col', mine ? 'items-end' : 'items-start')}>
       {/* 0. Quoted message snippet when user replied to a bubble */}
       {message.replyQuote && (
@@ -1247,6 +1251,7 @@ export const MessageBubble = memo(function MessageBubble({
           <time dateTime={new Date(message.createdAt).toISOString()} className="shrink-0 whitespace-nowrap tabular-nums">
             {formatClock(message.createdAt)}
           </time>
+          {!mine && message.turnUsage && <TurnUsageLabel usage={message.turnUsage} />}
           {mine ? (
             <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
               {message.text && (
@@ -1332,5 +1337,6 @@ export const MessageBubble = memo(function MessageBubble({
         </div>
       )}
     </div>
+    </ArtifactSendBackContext.Provider>
   )
 })

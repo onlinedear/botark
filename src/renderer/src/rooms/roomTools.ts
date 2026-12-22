@@ -20,6 +20,7 @@ import {
   type RoomTodo,
   type RoomTodoStatus
 } from './model'
+import { createSchedule, liveSchedules, parseScheduleTime, SCHEDULE_ROOM_LIMIT, type RoomSchedule } from './schedules'
 
 export type RoomTurnSignal = RoomRoutingSignal
 
@@ -47,6 +48,10 @@ export interface RoomToolContext {
   room: CollabRoom | undefined
   /** Name of the member whose turn is running in this room, if any. */
   speaker: string | undefined
+  /** Author of the latest human post ("User" = the owner; WeCom / Slack people otherwise). */
+  lastHumanAuthor?: string
+  /** Clock for tests. */
+  now?: number
 }
 
 export type ToolOutcome =
@@ -249,9 +254,133 @@ export function runRoomTool(
         patch: (r) => ({ ...r, todos: (r.todos ?? []).map((t) => (t.id === id ? next : t)) })
       }
     }
+    case 'room_schedules':
+    case 'room_schedule_create':
+    case 'room_schedule_cancel': {
+      const mutating = tool !== 'room_schedules'
+      if (mutating && ctx.speaker !== me.name) return { ok: false, error: 'Only the member whose turn is running can change schedules.' }
+      // Someone in a linked WeCom / Slack chat must not be able to set up recurring agent work.
+      if (tool === 'room_schedule_create' && ctx.lastHumanAuthor && ctx.lastHumanAuthor !== 'User') {
+        return { ok: false, error: 'Only the room owner can ask for scheduled tasks; this request came from someone else.' }
+      }
+      const outcome = scheduleTool({ schedules: room.schedules, members: room.members, me, now: ctx.now ?? Date.now(), allowOtherMember: true }, tool, args)
+      if (!outcome.ok) return outcome
+      const apply = outcome.apply
+      return { ok: true, result: outcome.result, ...(apply ? { patch: (r: CollabRoom) => ({ ...r, schedules: apply(r.schedules) }) } : {}) }
+    }
     default:
       return { ok: false, error: `Unknown tool: ${String(tool)}` }
   }
+}
+
+export type ScheduleToolName = 'room_schedules' | 'room_schedule_create' | 'room_schedule_cancel'
+
+export interface ScheduleToolScope {
+  schedules: readonly RoomSchedule[] | undefined
+  members: readonly RoomMember[]
+  /** The member calling the tool; woken by default. */
+  me: RoomMember
+  now: number
+  /** Rooms may wake another member; a 1-on-1 chat has only the one bot. */
+  allowOtherMember: boolean
+  /** Where the user manages them, for the agent's reply. */
+  place?: string
+}
+
+export type ScheduleToolOutcome =
+  | { ok: true; result: unknown; apply?: (list: RoomSchedule[] | undefined) => RoomSchedule[] }
+  | { ok: false; error: string }
+
+/**
+ * The three schedule tools, shared by rooms and 1-on-1 chats. `apply` is the change to
+ * make to the CURRENT list (not a snapshot), so a concurrent edit is not overwritten.
+ */
+export function scheduleTool(scope: ScheduleToolScope, tool: ScheduleToolName, args: Record<string, unknown>): ScheduleToolOutcome {
+  const { members, me, now } = scope
+  if (tool === 'room_schedules') {
+    const all = scope.schedules ?? []
+    const list = args['include_finished'] === true ? all : liveSchedules(all)
+    return { ok: true, result: { schedules: list.map((s) => scheduleView(s, members)), now: new Date(now).toString() } }
+  }
+  if (tool === 'room_schedule_cancel') {
+    const id = text(args['id'], 80)
+    const schedule = (scope.schedules ?? []).find((s) => s.id === id)
+    if (!schedule) return { ok: false, error: `No schedule with id ${id || '(empty)'}. Use room_schedules for the ids.` }
+    if (schedule.status !== 'active') return { ok: false, error: `That schedule is already ${schedule.status}.` }
+    return {
+      ok: true,
+      result: { cancelled: id },
+      apply: (list) => (list ?? []).map((s) => (s.id === id && s.status === 'active' ? { ...s, status: 'cancelled' as const, paused: false } : s))
+    }
+  }
+  if (liveSchedules(scope.schedules).length >= SCHEDULE_ROOM_LIMIT) {
+    return { ok: false, error: `At most ${SCHEDULE_ROOM_LIMIT} active schedules here; cancel some first.` }
+  }
+  let member: RoomMember = me
+  if (args['member'] !== undefined && args['member'] !== '') {
+    const { found, unknown } = resolveMembers([args['member']], members)
+    if (unknown.length || !found[0]) return { ok: false, error: `Unknown member: ${unknown[0] ?? String(args['member'])}. Use room_members for the exact names.` }
+    if (!scope.allowOtherMember && found[0].botId !== me.botId) return { ok: false, error: 'In a 1-on-1 chat a schedule can only wake you.' }
+    member = found[0]
+  }
+  const hasAt = args['at'] !== undefined && args['at'] !== ''
+  const hasIn = args['in_minutes'] !== undefined && args['in_minutes'] !== ''
+  if (hasAt && hasIn) return { ok: false, error: 'Give either `at` or `in_minutes`, not both.' }
+  let at: number | undefined
+  if (hasAt) {
+    at = parseScheduleTime(args['at'])
+    if (at === undefined) return { ok: false, error: '`at` is not a time I can read. Use "YYYY-MM-DD HH:mm" local time or ISO 8601.' }
+  } else if (hasIn) {
+    const minutes = Number(args['in_minutes'])
+    if (!Number.isFinite(minutes) || minutes < 0) return { ok: false, error: '`in_minutes` must be a positive number.' }
+    at = now + Math.round(minutes * 60_000)
+  }
+  let endAt: number | undefined
+  if (args['until'] !== undefined && args['until'] !== '') {
+    endAt = parseScheduleTime(args['until'])
+    if (endAt === undefined) return { ok: false, error: '`until` is not a time I can read.' }
+  }
+  const created = createSchedule(createId('sched'), {
+    prompt: args['prompt'],
+    memberBotId: member.botId,
+    by: me.name,
+    ...(at !== undefined ? { at } : {}),
+    everyMin: args['every_minutes'],
+    ...(endAt !== undefined ? { endAt } : {}),
+    maxRuns: args['max_runs']
+  }, now)
+  if (!created.ok) return created
+  const schedule = created.value
+  return {
+    ok: true,
+    result: {
+      scheduled: scheduleView(schedule, members),
+      note: `Saved. The user sees it in ${scope.place ?? 'the room panel'} and can pause or cancel it.`
+    },
+    apply: (list) => [...(list ?? []), schedule]
+  }
+}
+
+function scheduleView(s: RoomSchedule, members: readonly RoomMember[]) {
+  return {
+    id: s.id,
+    prompt: s.prompt,
+    wakes: members.find((m) => m.botId === s.memberBotId)?.name ?? s.memberBotId,
+    by: s.by,
+    status: s.paused ? 'paused' : s.status,
+    next_run: s.status === 'active' ? new Date(s.at).toString() : undefined,
+    ...(s.kind === 'every' ? { every_minutes: s.everyMin, runs: s.runs, max_runs: s.maxRuns } : {}),
+    ...(s.endAt ? { until: new Date(s.endAt).toString() } : {}),
+    ...(s.lastResult ? { last_result: s.lastResult } : {})
+  }
+}
+
+/** Answers a 1-on-1 chat's tool call (registered by store/chatSchedules.ts). */
+type ChatToolHandler = (botId: string, tool: AcpRoomToolName, args: Record<string, unknown>) => ToolOutcome
+let chatToolHandler: ChatToolHandler | undefined
+
+export function registerChatToolHandler(handler: ChatToolHandler | undefined): void {
+  chatToolHandler = handler
 }
 
 /**
@@ -268,8 +397,15 @@ export function bindRoomTools(
     if (event.type !== 'roomTool') return
     let outcome: ToolOutcome
     try {
-      outcome = runRoomTool(context(event.roomId), event.botId, event.tool, event.args ?? {})
-      if (outcome.ok && outcome.patch) apply(event.roomId, outcome.patch)
+      if (event.scope === 'chat') {
+        // 1-on-1 chat: only the schedule tools reach here (main lists nothing else).
+        outcome = chatToolHandler
+          ? chatToolHandler(event.botId, event.tool, event.args ?? {})
+          : { ok: false, error: 'Scheduled tasks are not available right now.' }
+      } else {
+        outcome = runRoomTool(context(event.roomId), event.botId, event.tool, event.args ?? {})
+        if (outcome.ok && outcome.patch) apply(event.roomId, outcome.patch)
+      }
     } catch (error) {
       outcome = { ok: false, error: error instanceof Error ? error.message : String(error) }
     }

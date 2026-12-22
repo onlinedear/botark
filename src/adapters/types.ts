@@ -122,6 +122,8 @@ export interface IncomingMessage {
   tools?: MuseToolCall[]
   media?: MuseMediaPart[]
   richWidgets?: MuseRichWidget[]
+  /** Coding agents: tokens / cost / context reported for this turn. */
+  turnUsage?: TurnUsage
 }
 
 
@@ -131,6 +133,7 @@ export type {
   MuseApproval,
   MuseApprovalOption
 } from '@shared/museApprovals'
+import type { TurnUsage } from '@shared/turnUsage'
 import type { ApprovalDecision, MuseApproval } from '@shared/museApprovals'
 
 export interface MuseConnector {

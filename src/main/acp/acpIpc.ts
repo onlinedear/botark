@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { readFile, stat } from 'node:fs/promises'
 import { resolveInside } from './revealFile'
 import {
   ACP_CHANNELS,
@@ -35,6 +36,9 @@ import {
   type StoredAcpAccount
 } from './acpStore'
 
+/** Largest HTML/SVG file the artifact preview reads. */
+const ARTIFACT_MAX_BYTES = 2 * 1024 * 1024
+
 const DETECT_TIMEOUT_MS = 30_000
 
 let registered = false
@@ -49,7 +53,16 @@ function broadcast(payload: AcpMainEvent): void {
 
 /** Room tools for ACP members; started on the first room turn. */
 const roomMcp = new RoomMcpServer((callId, caller, tool, args) =>
-  broadcast({ type: 'roomTool', accountId: caller.accountId, callId, roomId: caller.roomId, botId: caller.botId, tool, args })
+  broadcast({
+    type: 'roomTool',
+    accountId: caller.accountId,
+    callId,
+    ...(caller.scope ? { scope: caller.scope } : {}),
+    roomId: caller.roomId,
+    botId: caller.botId,
+    tool,
+    args
+  })
 )
 
 const ROOM_ID_RE = /^[A-Za-z0-9_-]{1,120}$/
@@ -109,6 +122,7 @@ function agentFor(account: StoredAcpAccount): AcpAgent {
         access: account.access,
         model: account.model,
         mode: account.mode,
+        writeFence: account.writeFence,
         emit: broadcast,
         onSession: (conversationId, sessionId) => saveAcpSession(account.accountId, conversationId, sessionId)
       },
@@ -287,6 +301,8 @@ async function runAcpRpc(req: AcpRpcRequest): Promise<AcpRpcResponse> {
         const room = roomContext(req.room)
         // No room-tool token for agents that cannot take a per-session MCP server.
         const roomTools = getAcpPreset(account.presetId).sessionMcp !== false
+        // 1-on-1 chats (conversationId = the bot id) get only the schedule tools.
+        const chatBotId = !room && roomTools && ROOM_ID_RE.test(req.conversationId) ? req.conversationId : undefined
         const result = await agentFor(account).prompt({
           conversationId: req.conversationId,
           requestId,
@@ -299,7 +315,9 @@ async function runAcpRpc(req: AcpRpcRequest): Promise<AcpRpcResponse> {
                   mcpServers: roomTools ? [await roomMcp.serverFor({ accountId: req.accountId, ...room })] : []
                 }
               }
-            : {}),
+            : chatBotId
+              ? { chatMcpServers: [await roomMcp.serverFor({ accountId: req.accountId, roomId: '', botId: chatBotId, scope: 'chat' })] }
+              : {}),
           onAccepted: () => broadcast({ type: 'accepted', accountId: req.accountId, requestId })
         })
         return { ok: true, data: result }
@@ -324,6 +342,46 @@ async function runAcpRpc(req: AcpRpcRequest): Promise<AcpRpcResponse> {
   } catch (error) {
     return rpcError(error)
   }
+}
+
+/**
+ * A task's own ACP account: the source account's agent, binary, access, model and mode,
+ * working in the task worktree with a write fence around it (src/main/tasks).
+ */
+export function createTaskAccount(sourceAccountId: string, accountId: string, worktree: string, taskId: string, label: string): StoredAcpAccount | undefined {
+  const source = getAcpAccount(sourceAccountId)
+  if (!source) return undefined
+  const preset = getAcpPreset(source.presetId)
+  if (preset.sessionMcp === false || source.gatewayUrl) return undefined
+  const saved = saveAcpAccount({
+    accountId,
+    presetId: source.presetId,
+    binaryPath: source.binaryPath,
+    cwd: worktree,
+    displayName: label,
+    access: source.access,
+    model: source.model,
+    mode: source.mode,
+    writeFence: worktree,
+    taskId,
+    updatedAtMs: Date.now()
+  })
+  const status = statusFor(accountId)
+  if (status.signedIn) broadcast({ type: 'login', accountId, signedIn: true, handle: status.handle, displayName: status.displayName })
+  return saved
+}
+
+/** Stop a task account's agent and forget the account. */
+export function removeTaskAccount(accountId: string): void {
+  if (!getAcpAccount(accountId)?.taskId) return
+  disposeAgent(accountId)
+  clearAcpAccount(accountId)
+  broadcast({ type: 'login', accountId, signedIn: false })
+}
+
+/** Is the task's agent mid-turn (finishing would yank its worktree)? */
+export function isAcpAccountBusy(accountId: string): boolean {
+  return agents.get(accountId)?.busy ?? false
 }
 
 /** Any Kiro / Claude / OpenClaw turn still running (used by keep-awake). */
@@ -433,6 +491,23 @@ export function registerAcpIpc(
     if (!target) return false
     shell.showItemInFolder(target)
     return true
+  })
+
+  ipcMain.handle(ACP_CHANNELS.readArtifact, async (event, accountId: unknown, filePath: unknown): Promise<string | null> => {
+    assertDesktopSender(event)
+    if (typeof accountId !== 'string' || typeof filePath !== 'string') return null
+    const account = getAcpAccount(accountId)
+    if (!account?.cwd) return null
+    // Read-only, for the sandboxed preview: an HTML/SVG file the agent wrote inside its working directory.
+    const target = resolveInside(account.cwd, filePath)
+    if (!target || !/\.(?:html?|svg)$/i.test(target)) return null
+    try {
+      const info = await stat(target)
+      if (!info.isFile() || info.size > ARTIFACT_MAX_BYTES) return null
+      return await readFile(target, 'utf8')
+    } catch {
+      return null
+    }
   })
 
   ipcMain.handle(ACP_CHANNELS.rpc, async (event, request: unknown): Promise<AcpRpcResponse> => {

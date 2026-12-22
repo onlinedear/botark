@@ -41,6 +41,24 @@ describe('RoomMcpServer', () => {
     await client.close()
   })
 
+  it('gives a 1-on-1 chat only the schedule tools, without the member field', async () => {
+    const { server, calls } = start()
+    const chat = await server.serverFor({ accountId: 'acc', roomId: '', botId: 'bot_a', scope: 'chat' })
+    const room = await server.serverFor({ accountId: 'acc', roomId: '', botId: 'bot_a' })
+    expect(chat.headers[0]!.value).not.toBe(room.headers[0]!.value)
+    const client = await connect(chat)
+    const tools = await client.listTools()
+    expect(tools.tools.map((t) => t.name)).toEqual(['room_schedules', 'room_schedule_create', 'room_schedule_cancel'])
+    const create = tools.tools.find((t) => t.name === 'room_schedule_create')!
+    expect(Object.keys(create.inputSchema.properties ?? {})).not.toContain('member')
+    expect(create.description).not.toMatch(/room/i)
+    const refused = await client.callTool({ name: 'room_handoff', arguments: { to: ['B'], request: 'go' } })
+    expect(refused.isError).toBe(true)
+    await client.callTool({ name: 'room_schedules', arguments: {} })
+    expect(calls).toEqual([{ caller: { accountId: 'acc', roomId: '', botId: 'bot_a', scope: 'chat' }, tool: 'room_schedules', args: {} }])
+    await client.close()
+  })
+
   it('reuses one token per member and separates members', async () => {
     const { server } = start()
     const a1 = await server.serverFor({ accountId: 'acc', roomId: 'r', botId: 'a' })

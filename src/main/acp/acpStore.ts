@@ -27,6 +27,10 @@ export interface StoredAcpAccount {
   mode?: string
   /** BotArk conversation id -> ACP session id. */
   sessions?: Record<string, string>
+  /** Task accounts: file edits outside this directory (the task worktree) are refused. */
+  writeFence?: string
+  /** Set on accounts created for a task (src/main/tasks). */
+  taskId?: string
   /** Gateway presets only. */
   gatewayUrl?: string
   gatewayAuthKind?: 'token' | 'password'

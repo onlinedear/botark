@@ -1,4 +1,5 @@
 import { desktopCopy, useDesktopLocale } from '@/lib/desktopCopy'
+import { COMPOSER_INSERT_EVENT, type ComposerInsertDetail } from '@/components/artifact/artifactStore'
 import { usePromptSlashMenu } from './PromptSlashMenu'
 import { WorkspaceTools } from '@/rooms/WorkspaceTools'
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
@@ -243,6 +244,20 @@ export function Composer({ bot, account, typing = false, onSend, onCancel, onCon
     window.addEventListener('bothub:focus-composer', focus)
     return () => window.removeEventListener('bothub:focus-composer', focus)
   }, [])
+
+  // Artifact preview notes ("put in the composer"): appended for the user to edit and send.
+  useEffect(() => {
+    const onInsert = (event: Event) => {
+      const detail = (event as CustomEvent<ComposerInsertDetail>).detail
+      if (!detail || detail.botId !== bot.id || !detail.text) return
+      const previous = textRef.current
+      updateText(previous.trim() ? `${previous.replace(/\s+$/, '')}\n\n${detail.text}` : detail.text)
+      setMultiline(true)
+      requestAnimationFrame(() => textareaRef.current?.focus())
+    }
+    window.addEventListener(COMPOSER_INSERT_EVENT, onInsert)
+    return () => window.removeEventListener(COMPOSER_INSERT_EVENT, onInsert)
+  })
 
   const resize = () => {
     const el = textareaRef.current

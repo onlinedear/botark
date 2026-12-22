@@ -25,8 +25,11 @@ const CALL_TIMEOUT_MS = 20_000
 
 export interface RoomToolCaller {
   accountId: string
+  /** Empty for a 1-on-1 chat. */
   roomId: string
   botId: string
+  /** `chat`: a 1-on-1 conversation, which only gets the schedule tools. */
+  scope?: 'chat'
 }
 
 /** Forwards one call to the renderer; resolves with the tool's JSON result. */
@@ -135,10 +138,78 @@ export const ROOM_TOOL_DEFS: Array<{ name: AcpRoomToolName; description: string;
       required: ['id'],
       additionalProperties: false
     }
+  },
+  {
+    name: 'room_schedules',
+    description: 'List this room\'s scheduled tasks (id, prompt, who it wakes, next run, interval, status).',
+    inputSchema: {
+      type: 'object',
+      properties: { include_finished: { type: 'boolean', description: 'Also list done, missed and cancelled ones.' } },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'room_schedule_create',
+    description:
+      'Schedule a task in this room: at the time, Link posts "⏰ scheduled task: <prompt>" that wakes the member (you by default). ' +
+      'Use it when the user asks to remind, check or do something later or repeatedly. Give exactly one of `at` or `in_minutes` for the first run; ' +
+      'add `every_minutes` (at least 5) to repeat, optionally until `until` or for `max_runs` runs (at most 288). ' +
+      'A run more than 10 minutes late (computer asleep or Link closed) is skipped, not made up. Only for requests from the room owner.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'What to do when it runs, written as an instruction to the member.' },
+        at: { type: 'string', description: 'Local time like "2026-12-22 09:00", or ISO 8601 with an offset.' },
+        in_minutes: { type: 'number', description: 'First run this many minutes from now.' },
+        every_minutes: { type: 'integer', minimum: 5, description: 'Repeat interval in minutes.' },
+        until: { type: 'string', description: 'Stop repeating after this local / ISO time.' },
+        max_runs: { type: 'integer', minimum: 1, maximum: 288 },
+        member: { type: 'string', description: 'Member name to wake; defaults to you.' }
+      },
+      required: ['prompt'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'room_schedule_cancel',
+    description: 'Cancel a scheduled task by id (from room_schedules). A repeating task stops entirely.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' } },
+      required: ['id'],
+      additionalProperties: false
+    }
   }
 ]
 
 const TOOL_NAMES = new Set<string>(ROOM_TOOL_DEFS.map((t) => t.name))
+
+const SCHEDULE_TOOLS = new Set<string>(['room_schedules', 'room_schedule_create', 'room_schedule_cancel'])
+
+/** The schedule tools as a 1-on-1 chat sees them: no room wording, no `member`. */
+export const CHAT_TOOL_DEFS: typeof ROOM_TOOL_DEFS = ROOM_TOOL_DEFS.filter((t) => SCHEDULE_TOOLS.has(t.name)).map((t) => {
+  if (t.name === 'room_schedules') {
+    return { ...t, description: 'List the scheduled tasks you set up in this Link chat (id, prompt, next run, interval, status).' }
+  }
+  if (t.name === 'room_schedule_cancel') {
+    return { ...t, description: 'Cancel one of this chat\'s scheduled tasks by id (from room_schedules). A repeating task stops entirely.' }
+  }
+  const properties = { ...((t.inputSchema['properties'] as Record<string, unknown>) ?? {}) }
+  delete properties['member']
+  return {
+    ...t,
+    description:
+      'Schedule a task in this Link chat: at the time, Link sends you "⏰ scheduled task: <prompt>" as a message, and you do it then. ' +
+      'Use it when the user asks you to remind, check or do something later or repeatedly, instead of promising to remember. ' +
+      'Give exactly one of `at` or `in_minutes` for the first run; add `every_minutes` (at least 5) to repeat, optionally until `until` or for `max_runs` runs (at most 288). ' +
+      'A run more than 10 minutes late (computer asleep or Link closed) is skipped, not made up.',
+    inputSchema: { ...t.inputSchema, properties }
+  }
+})
+
+function toolsFor(caller: RoomToolCaller): typeof ROOM_TOOL_DEFS {
+  return caller.scope === 'chat' ? CHAT_TOOL_DEFS : ROOM_TOOL_DEFS
+}
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
@@ -195,7 +266,7 @@ export class RoomMcpServer {
   /** `mcpServers` entry for a room member's ACP session. */
   async serverFor(caller: RoomToolCaller): Promise<{ type: 'http'; name: string; url: string; headers: Array<{ name: string; value: string }> }> {
     const url = await this.ensure()
-    const key = JSON.stringify([caller.accountId, caller.roomId, caller.botId])
+    const key = JSON.stringify([caller.accountId, caller.roomId, caller.botId, caller.scope ?? 'room'])
     let token = this.tokens.get(key)
     if (!token) {
       token = randomBytes(32).toString('base64url')
@@ -241,7 +312,7 @@ export class RoomMcpServer {
   }
 
   private call(caller: RoomToolCaller, tool: string, args: Record<string, unknown>): Promise<CallToolResult> {
-    if (!TOOL_NAMES.has(tool)) return Promise.resolve(jsonResult({ error: `Unknown tool: ${tool}` }, true))
+    if (!toolsFor(caller).some((t) => t.name === tool)) return Promise.resolve(jsonResult({ error: `Unknown tool: ${tool}` }, true))
     const callId = createId('roomtool')
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -295,7 +366,7 @@ export class RoomMcpServer {
     if (req.method !== 'POST') return writeJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'POST' })
 
     const server = new Server({ name: ROOM_MCP_NAME, version: '1.0.0' }, { capabilities: { tools: {} } })
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: ROOM_TOOL_DEFS }))
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor(caller) }))
     server.setRequestHandler(CallToolRequestSchema, async (call) => {
       const args = call.params.arguments
       return this.call(caller, call.params.name, args && typeof args === 'object' ? (args as Record<string, unknown>) : {})

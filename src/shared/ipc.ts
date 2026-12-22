@@ -1,3 +1,4 @@
+import type { TurnUsage } from './turnUsage'
 import type { HarkBrowserPreview } from './harkBrowserPreview'
 /**
  * IPC contract between the renderer (via preload) and the main process.
@@ -1552,6 +1553,7 @@ export const ACP_CHANNELS = {
   rpc: 'bothub:acp:rpc',
   /** Show a file the agent changed in Finder / Explorer (only inside the account's working directory). */
   revealFile: 'bothub:acp:reveal-file',
+  readArtifact: 'link:acp:read-artifact',
   event: 'bothub:acp:event'
 } as const
 
@@ -1697,6 +1699,8 @@ export type AcpMainEvent =
       /** Full reply text so far (a snapshot, not a chunk). */
       text: string
       tools?: AcpToolCallInfo[]
+      /** Final event only: tokens / cost / context the agent reported for this turn. */
+      usage?: TurnUsage
       done: boolean
     }
   | {
@@ -1713,6 +1717,8 @@ export type AcpMainEvent =
       type: 'roomTool'
       accountId: string
       callId: string
+      /** `chat`: a 1-on-1 conversation (roomId is empty); only the schedule tools. */
+      scope?: 'chat'
       roomId: string
       botId: string
       tool: AcpRoomToolName
@@ -1734,7 +1740,10 @@ export const ACP_ROOM_TOOLS = [
   'room_ask_human',
   'room_todos',
   'room_todo_add',
-  'room_todo_update'
+  'room_todo_update',
+  'room_schedules',
+  'room_schedule_create',
+  'room_schedule_cancel'
 ] as const
 export type AcpRoomToolName = (typeof ACP_ROOM_TOOLS)[number]
 

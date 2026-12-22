@@ -5,6 +5,7 @@ import { listGrokAuthAccountIds } from '@adapters/grokbot/tokenStore'
 import { adapterRegistry } from '@adapters/registry'
 import { SecurityVaultCenter } from '@/components/info/SecurityVaultCard'
 import { KeepAwakeSettingsCard } from './KeepAwakeSettings'
+import { LoginItemSettingsCard } from './LoginItemSettings'
 import { Button } from '@/components/ui/Button'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { getBridge } from '@/lib/bridge'
@@ -532,6 +533,8 @@ export function GeneralSettingsSection({
 
       {/* Live OS Keychain & Security Vault Audit */}
       <KeepAwakeSettingsCard />
+
+      <LoginItemSettingsCard />
 
       <SecurityVaultCenter />
 

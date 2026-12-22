@@ -26,6 +26,7 @@ import { deriveRoomTasks } from '@/workspace/roomTasks'
 import { roomRecipient, type CollabRoom } from './model'
 import { RoomAvatarCluster } from './RoomAvatarCluster'
 import { RoomTodos } from './RoomTodos'
+import { RoomSchedules } from './RoomSchedules'
 import { collectOnlineBotIds, memberLiveStatusText } from './RoomGoalStrip'
 import { RoomMemorySection } from './RoomMemorySection'
 import { exportRoomMarkdownFile } from './roomExport'
@@ -186,6 +187,14 @@ export function RoomInspectorPanel({ room }: { room: CollabRoom }) {
                 flush
               >
                 <RoomTodos room={room} />
+              </Section>
+
+              <Section
+                title={desktopCopy("定时任务", "Scheduled tasks")}
+                count={(room.schedules ?? []).filter((s) => s.status === 'active').length || undefined}
+                flush
+              >
+                <RoomSchedules room={room} />
               </Section>
 
               <Section title={desktopCopy("成员", "Members")} count={room.members.length} flush>

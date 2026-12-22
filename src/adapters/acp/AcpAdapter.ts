@@ -183,6 +183,7 @@ export class AcpAdapter implements PlatformAdapter {
               sessionId: event.sessionId,
               text: event.text,
               tools,
+              ...(event.usage ? { turnUsage: event.usage } : {}),
               createdAt: Date.now()
             }
           })

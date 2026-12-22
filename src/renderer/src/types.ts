@@ -1,3 +1,4 @@
+import type { TurnUsage } from '@shared/turnUsage'
 import type {
   AttachmentMeta,
   ConnectionStatus,
@@ -246,6 +247,8 @@ export interface ChatMessage {
   tools?: ChatToolCall[]
   /** Inbound image/file parts (not the same as user AttachmentMeta). */
   media?: ChatMediaPart[]
+  /** Coding agents: tokens / cost / context reported for this turn. */
+  turnUsage?: TurnUsage
 }
 
 export interface BotActivity {

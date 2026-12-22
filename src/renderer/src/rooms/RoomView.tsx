@@ -1,4 +1,7 @@
 import { desktopCopy, desktopNotice, useDesktopLocale } from '@/lib/desktopCopy'
+import { TurnUsageLabel } from '@/components/chat/TurnUsageLabel'
+import { ArtifactSendBackContext } from '@/components/artifact/artifactStore'
+import { RoomDispatchStrip } from './RoomDispatchStrip'
 import { roomDisplayTitle } from './roomTitle'
 import { usePromptSlashMenu } from '@/components/chat/PromptSlashMenu'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
@@ -586,6 +589,9 @@ const RoomMessageRow = memo(function RoomMessageRow({
               <span className="truncate text-ink-muted">· {message.author}</span>
             </div>
             <div className="flex items-center gap-0.5">
+              {message.turnUsage && (
+                <span className="mr-1 text-[11px] text-ink-muted"><TurnUsageLabel usage={message.turnUsage} /></span>
+              )}
               <button
                 type="button"
                 onClick={copyBody}
@@ -638,6 +644,11 @@ const RoomMessageRow = memo(function RoomMessageRow({
             <span className="inline-flex items-center gap-1 text-[11.5px] text-ink-muted">
               <ArkHandoffCurveSvg className="size-3 text-accent-600" />
               {handoffs?.join(' · ')}
+            </span>
+          )}
+          {message.turnUsage && (
+            <span className="ml-auto text-[11px] text-ink-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+              <TurnUsageLabel usage={message.turnUsage} />
             </span>
           )}
         </div>
@@ -816,6 +827,10 @@ export function RoomView({ id }: { id: string }) {
     return () => window.removeEventListener('botark:room-append-draft', onAppend)
   }, [id, resize])
 
+  const appendToComposer = useCallback((note: string) => {
+    setText((previous) => (previous.trim() ? `${previous.replace(/\s+$/, '')}\n\n${note}` : note))
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }, [])
   const insertMention = useCallback((memberName: string) => {
     setText((previous) => {
       const start = trailingMention.exec(previous)?.index
@@ -1080,6 +1095,7 @@ export function RoomView({ id }: { id: string }) {
           followLatest.current = view.scrollHeight - view.scrollTop - view.clientHeight < 120
         }} className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
           <div className="flex flex-col gap-5">
+            <ArtifactSendBackContext.Provider value={appendToComposer}>
             <RoomTranscript
               members={room.members}
               messages={liveReply ? [...visibleMessages, liveReply] : visibleMessages}
@@ -1089,6 +1105,7 @@ export function RoomView({ id }: { id: string }) {
               onMentionReply={insertMention}
               onExport={exportMessage}
             />
+            </ArtifactSendBackContext.Provider>
 
             {speaker && !speakerReplyVisible && (
               <div className="mx-auto flex w-full max-w-[780px] items-center gap-3 animate-veil-in">
@@ -1115,6 +1132,10 @@ export function RoomView({ id }: { id: string }) {
           </div>
         </div>
       )}
+
+      <div className="shrink-0 px-6">
+        <RoomDispatchStrip roomId={id} />
+      </div>
 
       {/* Tool approvals of room members: without these a member waiting for a
           confirmation only shows "replying…" until the turn times out. */}

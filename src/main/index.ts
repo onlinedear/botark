@@ -33,6 +33,9 @@ import { registerDsBotIpc } from './dsbot/dsBotIpc'
 import { registerOrcaIpc, cancelAllOrcaRuns } from './orca/orcaIpc'
 import { hasActiveAcpTurns, registerAcpIpc, stopAllAcpAgents } from './acp/acpIpc'
 import { startKeepAwake } from './keepAwake'
+import { launchedHiddenAtLogin, registerLoginItemIpc } from './loginItem'
+import { registerArtifactProtocol, registerArtifactScheme } from './artifactProtocol'
+import { registerTaskIpc } from './tasks/taskIpc'
 import { cancelAllDsBotRuns } from './dsbot/dsBotClient'
 import { autoStartMobileSyncServer, registerMobileSyncIpc, stopMobileSyncServer } from './mobileSync/mobileSyncIpc'
 import { registerPeerSyncIpc, stopPeerSync } from './peersync/ipc'
@@ -140,6 +143,7 @@ app.setPath('userData', userDataResolution.dir)
 // Two instances share userData and race on every JSON store and on
 // Chromium's profile; hand the second launch over to the first.
 const gotLock = app.requestSingleInstanceLock()
+registerArtifactScheme()
 if (!gotLock) {
   app.quit()
 } else {
@@ -174,7 +178,7 @@ process.on('uncaughtException', (error) => {
   console.error('[bothub] uncaught exception:', `${error.name}: ${error.message}`.slice(0, 300))
 })
 
-function createMainWindow(): BrowserWindow {
+function createMainWindow(options: { hidden?: boolean } = {}): BrowserWindow {
   const windowIcon = getAppWindowIcon()
   const win = new BrowserWindow({
     width: 1360,
@@ -207,7 +211,8 @@ function createMainWindow(): BrowserWindow {
   attachMuseSessionManager(win, views)
 
   const showMainWindow = (): void => {
-    if (win.isDestroyed()) return
+    // Opened at login with "start hidden": the window loads but waits for the Dock icon.
+    if (win.isDestroyed() || options.hidden) return
     if (!win.isVisible()) win.show()
   }
   win.once('ready-to-show', showMainWindow)
@@ -350,12 +355,17 @@ app.whenReady().then(async () => {
   registerWecomIpc(() => mainWindow)
   registerDisplayIpc()
   registerLinkDeepLinkIpc(() => mainWindow)
+  registerTaskIpc(() => mainWindow)
+  registerLoginItemIpc(() => mainWindow)
+  registerArtifactProtocol(() => mainWindow)
   startKeepAwake(() => mainWindow, {
     imConnected: isWecomConnected,
     agentsBusy: () => hasActiveAcpTurns() || hasActiveHermesRuns()
   })
   registerLinkDeepLinkProtocol()
-  mainWindow = createMainWindow()
+  const startHidden = launchedHiddenAtLogin()
+  const hiddenSince = startHidden ? Date.now() : 0
+  mainWindow = createMainWindow({ hidden: startHidden })
   readyForDeepLinks = true
   const initialLinkUrl = findLinkDeepLinkArg(process.argv)
   if (initialLinkUrl) dispatchLinkDeepLink(initialLinkUrl)
@@ -368,6 +378,8 @@ app.whenReady().then(async () => {
   startAutoUpdater()
 
   app.on('activate', () => {
+    // macOS may send an activate as part of the login launch itself; only a later Dock click shows the window.
+    if (hiddenSince && Date.now() - hiddenSince < 3_000) return
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show()
     else mainWindow = createMainWindow()
   })

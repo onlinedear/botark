@@ -1,4 +1,5 @@
 import { desktopCopy, useDesktopLocale } from '@/lib/desktopCopy'
+import { ChatSchedulesSection } from './ChatSchedulesSection'
 import { GeminiInfoSections } from '@/components/gemini/GeminiInfoSections'
 import { GeminiWebAccountSection, GeminiWebConversationsSection } from '@/components/gemini-web/GeminiWebInfoSections'
 import { setRoomAdministrator, useRooms } from '@/rooms/roomStore'
@@ -455,6 +456,8 @@ function OpenInfoPanel({
               <Section title={t('Accounts')} flush>
                 <AccountList bot={bot} accounts={accounts} />
               </Section>
+
+              <ChatSchedulesSection bot={bot} />
 
               {bot.platformId === 'meta-muse' && bot.activeAccountId && (
                 <ConnectorsSection accountId={bot.activeAccountId} />

@@ -1,11 +1,85 @@
 import { useEffect, useMemo, useState } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { RotateCcw, Sparkles } from 'lucide-react'
+import { SwitchPill } from '@/components/ui/Controls'
 import { EmptyLine, Section } from '@/components/info/Section'
 import { Button } from '@/components/ui/Button'
 import { desktopCopy, useDesktopLocale } from '@/lib/desktopCopy'
 import type { CollabRoom } from './model'
 import { DEFAULT_MEMORY_MAX_CHARS, MAX_MEMORY_NOTES_CHARS, roomMemoryBlock } from './roomMemory'
-import { resetRoomMemory, updateRoomMemoryNotes } from './roomStore'
+import { curateRoomMemory, isCuratingRoom, resetRoomMemory, setRoomCuration, updateRoomMemoryNotes } from './roomStore'
+import { CURATION_HOUR, CURATOR_PLATFORMS, curatorFor } from './memoryCuration'
+
+function CurationControls({ room }: { room: CollabRoom }) {
+  const curator = curatorFor(room)
+  const candidates = room.members.filter((m) => CURATOR_PLATFORMS.has(m.platform))
+  const c = room.curation
+  const busy = isCuratingRoom(room.id)
+  const [running, setRunning] = useState(false)
+  if (!candidates.length) {
+    return (
+      <p className="text-[11px] text-ink-muted">
+        {desktopCopy('每晚整理记忆需要群里有 Kiro、Claude Code 或 OpenClaw。', 'Nightly memory curation needs Kiro, Claude Code or OpenClaw in the room.')}
+      </p>
+    )
+  }
+  const lastRun = c?.lastRunAt ? new Date(c.lastRunAt).toLocaleString() : undefined
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-main/40 p-2" data-room-curation>
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink">
+          <Sparkles className="size-3.5 text-ink-muted" aria-hidden />
+          {desktopCopy('每晚整理记忆', 'Curate memory nightly')}
+        </span>
+        <SwitchPill
+          size="sm"
+          checked={c?.enabled === true}
+          onCheckedChange={(enabled) => setRoomCuration(room.id, { enabled })}
+          aria-label={desktopCopy('每晚整理记忆', 'Curate memory nightly')}
+        />
+      </div>
+      <p className="text-[11px] text-ink-muted">
+        {desktopCopy(
+          '每天 {0}:00 后（有新消息时），由 Agent 把仍然有效的结论写成摘要，放在备注末尾；你写的备注不变。',
+          'After {0}:00 each day (when there is something new), an agent writes what is still true as a summary at the end of the notes; your own notes stay as they are.',
+          [String(CURATION_HOUR).padStart(2, '0')]
+        )}
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {candidates.length > 1 && (
+          <select
+            aria-label={desktopCopy('整理用的成员', 'Member that curates')}
+            value={curator?.botId}
+            onChange={(e) => setRoomCuration(room.id, { botId: e.target.value })}
+            className="h-6 rounded-md border border-line bg-surface px-1.5 text-[11px] text-ink"
+          >
+            {candidates.map((m) => <option key={m.botId} value={m.botId}>@{m.name}</option>)}
+          </select>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy || running}
+          onClick={() => {
+            setRunning(true)
+            void curateRoomMemory(room.id).finally(() => setRunning(false))
+          }}
+          className="h-6 px-2 text-[11px]"
+        >
+          {busy || running
+            ? desktopCopy('整理中…', 'Curating…')
+            : desktopCopy('现在整理（@{0}）', 'Curate now (@{0})', [curator?.name ?? ''])}
+        </Button>
+      </div>
+      {(lastRun || c?.lastError) && (
+        <p className={c?.lastError ? 'text-[11px] text-status-error-ink' : 'text-[11px] text-ink-muted'}>
+          {c?.lastError
+            ? desktopCopy('上次整理失败：{0}', 'Last curation failed: {0}', [c.lastError])
+            : desktopCopy('上次整理：{0}', 'Last curated: {0}', [lastRun])}
+        </p>
+      )}
+    </div>
+  )
+}
 
 export function RoomMemorySection({ room }: { room: CollabRoom }) {
   useDesktopLocale()
@@ -87,6 +161,8 @@ export function RoomMemorySection({ room }: { room: CollabRoom }) {
             </div>
           )}
         </div>
+
+        <CurationControls room={room} />
 
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] text-ink-muted tabular-nums">

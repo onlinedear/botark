@@ -4,6 +4,8 @@ import { adapterRegistry } from '@adapters/registry'
 import { AdapterError, type ConnectionStatus, type IncomingMessage, type SendReceipt } from '@adapters/types'
 import { createId } from '@shared/id'
 import { getBridge } from '@/lib/bridge'
+import { desktopCopy } from '@/lib/desktopCopy'
+import { usePrefsStore } from '@/store/prefsStore'
 import { cancelPlatformTurn, useBotStore } from '@/store/botStore'
 import { isSupersededTurnError, SEND_HARD_TIMEOUT_MS, SEND_TIMEOUT_TEXT, SendTimeoutError, withTimeout } from '@/store/delivery'
 import type { Bot } from '@/types'
@@ -43,7 +45,21 @@ import {
 import { createShardedRoomStorage } from './roomStorage'
 import { COORDINATOR_ROOM_SUFFIX } from './roomTitle'
 import { requestedTool } from './toolRequests'
+import { finishRun, markEnded, markRunning, syncQueued, type RoomDispatch, type RoomDispatchRun } from './dispatches'
+import { buildCurationPrompt, curationDue, curatorFor, parseCuration, withCuratedNotes, type RoomCuration } from './memoryCuration'
 import { bindRoomTools, clearTurnSignal, hasTurnSignal, takeTurnSignal } from './roomTools'
+import {
+  createSchedule,
+  dueAction,
+  liveSchedules,
+  pauseSchedule,
+  resumeSchedule,
+  sanitizeSchedules,
+  schedulePost,
+  SCHEDULE_ROOM_LIMIT,
+  type RoomSchedule,
+  type ScheduleInput
+} from './schedules'
 
 export interface RoomTurnProgress {
   turn: number
@@ -68,11 +84,28 @@ interface RoomState {
   errors: Record<string, string | undefined>
   /** Members still waiting when a round hit its limit; "Continue" resumes them. Not persisted. */
   continuations: Record<string, RoomContinuation | undefined>
+  /** Per-@ status of the current (or last) run. Not persisted. */
+  dispatches: Record<string, RoomDispatchRun | undefined>
 }
 
 /** Who was still queued (and on which post) when the round limit stopped the relay. */
 export interface RoomContinuation {
   items: Array<{ botId: string; triggerId: string; handoffId?: string }>
+}
+
+/** Change the room's dispatch list, only while `runId` is still the room's latest run. */
+function editDispatches(roomId: string, runId: string, change: (items: RoomDispatch[]) => RoomDispatch[]): void {
+  useRooms.setState((s) => {
+    const current = s.dispatches[roomId]
+    if (!current || current.runId !== runId) return s
+    const items = change(current.items)
+    return items === current.items ? s : { dispatches: { ...s.dispatches, [roomId]: { runId, items } } }
+  })
+}
+
+/** Hide the finished run's status strip. */
+export function dismissRoomDispatches(roomId: string): void {
+  useRooms.setState((s) => ({ dispatches: { ...s.dispatches, [roomId]: undefined } }))
 }
 
 function roomStorageBacking(): Storage | undefined {
@@ -106,6 +139,19 @@ if (typeof window !== 'undefined') {
   window.addEventListener?.('pagehide', flushRoomPersistence)
 }
 
+function sanitizeCuration(raw: unknown): RoomCuration | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const c = raw as Record<string, unknown>
+  if (typeof c.enabled !== 'boolean') return undefined
+  return {
+    enabled: c.enabled,
+    ...(typeof c.botId === 'string' && c.botId ? { botId: c.botId } : {}),
+    ...(typeof c.lastRunAt === 'number' && Number.isFinite(c.lastRunAt) ? { lastRunAt: c.lastRunAt } : {}),
+    ...(typeof c.lastMessageId === 'string' ? { lastMessageId: c.lastMessageId } : {}),
+    ...(typeof c.lastError === 'string' && c.lastError ? { lastError: c.lastError.slice(0, 300) } : {})
+  }
+}
+
 function sanitizeTodos(raw: unknown): RoomTodo[] | undefined {
   if (!Array.isArray(raw)) return undefined
   const todos = raw
@@ -132,6 +178,7 @@ export const useRooms = create<RoomState>()(
       turnProgress: {},
       errors: {},
       continuations: {},
+      dispatches: {},
       slackDestinations: {},
       wecomAudiences: {},
       externalAudiences: {}
@@ -161,6 +208,8 @@ export const useRooms = create<RoomState>()(
                   r.finalId && m?.id === r.finalId ? { ...m, final: true } : m
                 ) : [],
                 todos: sanitizeTodos(r.todos),
+                schedules: sanitizeSchedules(r.schedules),
+                ...(sanitizeCuration(r.curation) ? { curation: sanitizeCuration(r.curation) } : {}),
                 mode: r.mode === 'manual' ? ('manual' as const) : ('auto' as const),
                 limit: typeof r.limit === 'number' && r.limit > 0 ? r.limit : 6,
                 brief: typeof r.brief === 'string' ? r.brief : '',
@@ -808,7 +857,7 @@ function isAccountBusyInStore(accountId: string): boolean {
   return state.bots.some((b) => b.activeAccountId === accountId && state.typing[b.id])
 }
 
-type RoomIncomingReply = Pick<IncomingMessage, 'text' | 'media' | 'agentId' | 'sessionId'>
+type RoomIncomingReply = Pick<IncomingMessage, 'text' | 'media' | 'agentId' | 'sessionId' | 'turnUsage'>
 
 function collectRoomReply(incoming: Iterable<RoomIncomingReply>, member: RoomMember, sessionId?: string) {
   const messages = [...incoming]
@@ -822,7 +871,8 @@ function collectRoomReply(incoming: Iterable<RoomIncomingReply>, member: RoomMem
     agentId: sourceMessage?.agentId ?? member.agentId,
     sessionId: sourceMessage?.sessionId ?? sessionId
   } : undefined
-  return { text, media, mediaSource }
+  const turnUsage = messages.findLast((m) => m.turnUsage)?.turnUsage
+  return { text, media, mediaSource, ...(turnUsage ? { turnUsage } : {}) }
 }
 
 async function memberReply(
@@ -1134,13 +1184,17 @@ export async function submitBrief(
   const audience = destination ? `Slack ${destination.channel}` : externalAudience ?? useRooms.getState().wecomAudiences[id]
   const signal = controller.signal
   runs.set(id, run)
+  let queue: Array<{ member: RoomMember; trigger: RoomMessage; handoff?: RoomMessage }> = []
+  const runId = createId('run')
+  useRooms.setState((s) => ({ dispatches: { ...s.dispatches, [id]: { runId, items: [] } } }))
+  const trackQueue = () => editDispatches(id, runId, (items) =>
+    syncQueued(items, queue.map(({ member }) => ({ botId: member.botId, name: member.name }))))
   const message: RoomMessage = {
     id: messageId, author, text, createdAt: Date.now(),
     ...(references.length ? { references } : {})
   }
   try {
     const coordinator = room.members.find((m) => m.botId === room.coordinatorId)
-    let queue: Array<{ member: RoomMember; trigger: RoomMessage; handoff?: RoomMessage }>
     if (resume) {
       // Continue after the round limit: same brief, same posts, a fresh round budget.
       const byId = new Map(room.messages.map((m) => [m.id, m]))
@@ -1190,6 +1244,7 @@ export async function submitBrief(
     const toolRecovery = new Set<string>()
     const isQueued = (botId: string) => queue.some(({ member }) => member.botId === botId)
     for (let turn = 0; queue.length; turn++) {
+      trackQueue()
       signal.throwIfAborted()
       const current = roomById(id)
       if (!current) break
@@ -1205,6 +1260,7 @@ export async function submitBrief(
       const member = current.members.find((m) => m.botId === next.member.botId)
       if (!member) continue
       const isCoordinator = member.botId === coordinator?.botId
+      editDispatches(id, runId, (items) => markRunning(items, member, turn + 1))
       if (next.handoff) recordHandoff(id, next.handoff, member.botId)
       clearTurnSignal(id, member.botId)
       const pendingKey = JSON.stringify([id, turnLockKey(member)])
@@ -1241,6 +1297,7 @@ export async function submitBrief(
       } catch (error) {
         signal.throwIfAborted()
         if (isSupersededTurnError(error)) {
+          editDispatches(id, runId, (items) => markEnded(items, member.botId, 'stopped'))
           useRooms.setState((s) => ({
             speakers: clearRoomSpeaker(s, id, member.name),
             liveReplies: { ...s.liveReplies, [id]: undefined }
@@ -1254,6 +1311,7 @@ export async function submitBrief(
           ? `，待回复：${queue.map(({ member: queued }) => '@' + queued.name).join('、')}`
           : ''
         setError(id, `@${member.name}：${delivered && detail !== NO_REPLY_ERROR ? `已送达，但没有回复（${detail}）` : detail}${skipped}`)
+        editDispatches(id, runId, (items) => markEnded(items, member.botId, 'failed', detail))
         const notice: RoomMessage = {
           id: createId('post'), author: 'BotArk', notice: true,
           text: roomFailureNotice(member.name, delivered), createdAt: Date.now()
@@ -1297,6 +1355,7 @@ export async function submitBrief(
         ...(toolRequest || (reply.media.length && !stripFinalPrefix(postText).trim()) ? { localOnly: true } : {}),
         ...(reply.media.length ? { media: reply.media } : {}),
         ...(reply.mediaSource ? { mediaSource: reply.mediaSource } : {}),
+        ...(reply.turnUsage ? { turnUsage: reply.turnUsage } : {}),
         text: postText,
         createdAt: Date.now()
       }
@@ -1323,6 +1382,7 @@ export async function submitBrief(
         speakers: clearRoomSpeaker(s, id, member.name),
         liveReplies: { ...s.liveReplies, [id]: undefined }
       }))
+      editDispatches(id, runId, (items) => markEnded(items, member.botId, 'done'))
       if (done || asking) break
       if (toolRequest) {
         let resultText: string
@@ -1386,6 +1446,8 @@ export async function submitBrief(
   } catch (e) {
     if (!signal.aborted) setError(id, e instanceof Error ? e.message : String(e))
   } finally {
+    const waiting = Boolean(useRooms.getState().continuations[id])
+    editDispatches(id, runId, (items) => finishRun(items, waiting ? 'waiting' : 'stopped'))
     if (runs.get(id) === run) {
       runs.delete(id)
       useRooms.setState((s) => ({
@@ -1434,7 +1496,162 @@ export function removeRoomTodo(roomId: string, todoId: string): void {
 
 // Answer ACP members' room-tool calls (see rooms/roomTools.ts).
 const unbindRoomTools = bindRoomTools(
-  (roomId) => ({ room: roomById(roomId), speaker: useRooms.getState().speakers[roomId] }),
+  (roomId) => {
+    const room = roomById(roomId)
+    return {
+      room,
+      speaker: useRooms.getState().speakers[roomId],
+      lastHumanAuthor: room?.messages.findLast(isHumanRoomMessage)?.author
+    }
+  },
   (roomId, patch) => update(roomId, patch)
 )
 import.meta.hot?.dispose(unbindRoomTools)
+
+// ---- Scheduled tasks (rooms/schedules.ts) ----------------------------------
+
+function patchSchedule(roomId: string, scheduleId: string, fn: (s: RoomSchedule) => RoomSchedule): void {
+  update(roomId, (r) => ({ ...r, schedules: (r.schedules ?? []).map((s) => (s.id === scheduleId ? fn(s) : s)) }))
+}
+
+/** Human-created schedule from the room panel. */
+export function addRoomSchedule(roomId: string, input: Omit<ScheduleInput, 'by'>): { ok: true } | { ok: false; error: string } {
+  const room = roomById(roomId)
+  if (!room) return { ok: false, error: '群聊不存在' }
+  if (!room.members.some((m) => m.botId === input.memberBotId)) return { ok: false, error: '请选择要唤醒的成员' }
+  if (liveSchedules(room.schedules).length >= SCHEDULE_ROOM_LIMIT) {
+    return { ok: false, error: `每个群聊最多 ${SCHEDULE_ROOM_LIMIT} 个进行中的定时任务` }
+  }
+  const created = createSchedule(createId('sched'), { ...input, by: 'User' }, Date.now())
+  if (!created.ok) return created
+  update(roomId, (r) => ({ ...r, schedules: [...(r.schedules ?? []), created.value] }))
+  return { ok: true }
+}
+
+export function pauseRoomSchedule(roomId: string, scheduleId: string): void {
+  patchSchedule(roomId, scheduleId, (s) => {
+    const paused = pauseSchedule(s)
+    return paused.ok ? paused.value : s
+  })
+}
+
+/** Returns why it could not resume (`time-passed` / `ended`), or undefined on success. */
+export function resumeRoomSchedule(roomId: string, scheduleId: string): string | undefined {
+  const schedule = roomById(roomId)?.schedules?.find((s) => s.id === scheduleId)
+  if (!schedule) return 'missing'
+  const resumed = resumeSchedule(schedule, Date.now())
+  if (!resumed.ok) return resumed.error
+  patchSchedule(roomId, scheduleId, () => resumed.value)
+  return undefined
+}
+
+export function cancelRoomSchedule(roomId: string, scheduleId: string): void {
+  patchSchedule(roomId, scheduleId, (s) => (s.status === 'active' ? { ...s, status: 'cancelled', paused: false } : s))
+}
+
+/** Drop finished, cancelled and missed schedules from the list. */
+export function clearFinishedRoomSchedules(roomId: string): void {
+  update(roomId, (r) => {
+    const schedules = (r.schedules ?? []).filter((s) => s.status === 'active')
+    return { ...r, schedules: schedules.length ? schedules : undefined }
+  })
+}
+
+/**
+ * One pass of the runner: fire due schedules, skip periodic runs of busy rooms, mark
+ * runs more than 10 minutes late as missed. The schedule is advanced before the post
+ * is sent, so a slow round never fires the same slot twice. Exported for tests.
+ */
+export function runDueRoomSchedules(now = Date.now()): void {
+  for (const room of useRooms.getState().rooms) {
+    for (const schedule of room.schedules ?? []) {
+      if (schedule.status !== 'active') continue
+      const action = dueAction(schedule, now, runs.has(room.id))
+      if (action.kind === 'wait') continue
+      const member = room.members.find((m) => m.botId === schedule.memberBotId)
+      if (action.kind === 'fire' && !member) {
+        // The member left the room: stop the schedule instead of waking someone else.
+        patchSchedule(room.id, schedule.id, (s) => ({ ...s, status: 'cancelled', lastRunAt: now, lastResult: 'missed' }))
+        continue
+      }
+      patchSchedule(room.id, schedule.id, () => action.next)
+      if (action.kind === 'fire' && member) {
+        void submitBrief(room.id, schedulePost(schedule, member.name)).catch(() => undefined)
+      }
+    }
+  }
+}
+
+export function setRoomCuration(roomId: string, patch: Partial<RoomCuration>): void {
+  update(roomId, (r) => ({ ...r, curation: { enabled: false, ...r.curation, ...patch } }))
+}
+
+const curating = new Set<string>()
+
+/** Whether a curation request for this room is in flight. */
+export function isCuratingRoom(roomId: string): boolean {
+  return curating.has(roomId)
+}
+
+/**
+ * Ask the room's curator agent for a "what is still true" summary and store it as the
+ * auto block of the pinned notes. Runs in its own ACP session (never the room's), so the
+ * room transcript and the members' room sessions are untouched.
+ */
+export async function curateRoomMemory(roomId: string, now = Date.now()): Promise<boolean> {
+  const room = roomById(roomId)
+  const curator = room && curatorFor(room)
+  if (!room || !curator || curating.has(roomId) || runs.has(roomId)) return false
+  const rpc = getBridge()?.acp?.rpc
+  const last = room.messages.findLast((m) => !m.localOnly && !m.notice)
+  if (!rpc || !last) return false
+  curating.add(roomId)
+  try {
+    const res = (await rpc({
+      accountId: curator.accountId,
+      op: 'sendMessage',
+      // room-turn-* keeps it out of the member's 1-on-1 chat; ':' keeps it off the chat-tools path.
+      conversationId: `room-turn-curate:${roomId}`,
+      requestId: createId('curate'),
+      text: buildCurationPrompt(room)
+    })) as { ok: boolean; data?: { text?: string }; message?: string }
+    if (!res.ok) throw new Error(res.message || 'agent unavailable')
+    const curated = parseCuration(res.data?.text ?? '')
+    if (!curated) throw new Error(desktopCopy('Agent 没有给出可用的摘要', 'The agent gave no usable summary'))
+    const zh = usePrefsStore.getState().locale === 'zh'
+    update(roomId, (r) => {
+      const memory = setRoomMemoryNotes(r.memory, withCuratedNotes(r.memory?.notes, curated, curator.name, now, zh))
+      return {
+        ...r,
+        ...(memory ? { memory } : {}),
+        curation: { enabled: false, ...r.curation, lastRunAt: now, lastMessageId: last.id, lastError: undefined }
+      }
+    })
+    return true
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    // Count the attempt so a broken curator is not retried every tick until tomorrow.
+    setRoomCuration(roomId, { lastRunAt: now, lastError: detail.slice(0, 300) })
+    return false
+  } finally {
+    curating.delete(roomId)
+  }
+}
+
+/** One room per tick, so curations never pile up on the agents at once. Exported for tests. */
+export function runDueCurations(now = Date.now()): void {
+  if (curating.size) return
+  const room = useRooms.getState().rooms.find((r) => !runs.has(r.id) && curationDue(r, now))
+  if (room) void curateRoomMemory(room.id, now)
+}
+
+const SCHEDULE_TICK_MS = 20_000
+let scheduleTimer: ReturnType<typeof setInterval> | undefined
+if (typeof window !== 'undefined' && typeof setInterval === 'function' && !import.meta.env?.VITEST) {
+  // The window only hides on close, so the renderer (and this timer) stays alive.
+  scheduleTimer = setInterval(() => {
+    runDueRoomSchedules()
+    runDueCurations()
+  }, SCHEDULE_TICK_MS)
+}
+import.meta.hot?.dispose(() => { if (scheduleTimer) clearInterval(scheduleTimer) })

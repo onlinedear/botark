@@ -14,6 +14,7 @@ import { runtimePlatform } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { useBotStore } from '@/store/botStore'
+import { TasksNavButton } from './TasksNavButton'
 import { WorkspaceNavButton } from '@/components/sidebar/WorkspaceNavButton'
 import { BotList } from './BotList'
 import { isAcpPlatform, acpAccountsTab } from '@adapters/platforms'
@@ -85,6 +86,7 @@ export function Sidebar({ onAddBot }: SidebarProps) {
         <div className="drag-region h-[42px] w-full shrink-0" />
         <div className="flex min-h-0 w-full flex-1 flex-col items-center px-1.5 pt-1 pb-2">
           <WorkspaceNavButton compact />
+          <TasksNavButton compact />
           <PinnedRoomsList compact />
           <BotList />
           <PeerList compact />
@@ -157,6 +159,7 @@ export function Sidebar({ onAddBot }: SidebarProps) {
 
       <div className="flex min-h-0 flex-1 flex-col px-2 pt-0.5 pb-2">
         <WorkspaceNavButton />
+        <TasksNavButton />
         <PinnedRoomsList />
         <BotList />
         <PeerList />

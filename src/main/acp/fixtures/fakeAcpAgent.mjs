@@ -91,6 +91,24 @@ const app = acp
       await say(`chose:${answer.outcome.outcome === 'selected' ? answer.outcome.optionId : 'cancelled'}`)
       return { stopReason: 'end_turn' }
     }
+    if (text.startsWith('write ')) {
+      // Kiro's shape: the tool_call notification carries kind + diff; the permission request only the id.
+      const path = text.slice(6)
+      await client.notify('session/update', {
+        sessionId,
+        update: { sessionUpdate: 'tool_call', toolCallId: 'w1', title: 'Write File', kind: 'edit', status: 'pending', content: [{ type: 'diff', path, oldText: null, newText: 'hi\n' }] }
+      })
+      const answer = await client.request('session/request_permission', {
+        sessionId,
+        toolCall: { toolCallId: 'w1', title: 'Write File' },
+        options: [
+          { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'no', name: 'Reject', kind: 'reject_once' }
+        ]
+      })
+      await say(`chose:${answer.outcome.outcome === 'selected' ? answer.outcome.optionId : 'cancelled'}`)
+      return { stopReason: 'end_turn' }
+    }
     if (text === 'use tool') {
       await client.notify('session/update', {
         sessionId,
@@ -110,6 +128,47 @@ const app = acp
         update: { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: chosen === 'yes' ? 'completed' : 'failed' }
       })
       await say(`chose:${chosen}`)
+      return { stopReason: 'end_turn' }
+    }
+    if (text.startsWith('flaky ')) {
+      // "flaky <n> [tool|quota]": fail the first n attempts upstream (Claude adapter shape), then reply.
+      const [, n, how] = text.split(' ')
+      const state = sessions.get(sessionId)
+      state.attempts = (state.attempts ?? 0) + 1
+      if (state.attempts <= Number(n)) {
+        if (how === 'tool') {
+          await client.notify('session/update', {
+            sessionId,
+            update: { sessionUpdate: 'tool_call', toolCallId: `f${state.attempts}`, title: 'Run ls', kind: 'execute', status: 'completed' }
+          })
+        }
+        if (how === 'quota') throw new acp.RequestError(-32003, 'Quota exceeded', { errorKind: 'rate_limit' })
+        throw acp.RequestError.internalError({ errorKind: 'server_error' }, 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}')
+      }
+      await say(`ok after ${state.attempts}`)
+      return { stopReason: 'end_turn' }
+    }
+    if (text === 'usage') {
+      // Claude adapter's shape: usage_update (context + cumulative cost) and tokens in the response.
+      const state = sessions.get(sessionId)
+      state.cost = (state.cost ?? 0.5) + 0.25
+      await client.notify('session/update', {
+        sessionId,
+        update: { sessionUpdate: 'usage_update', used: 2000, size: 10000, cost: { amount: state.cost, currency: 'USD' } }
+      })
+      await say('counted')
+      return { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 } }
+    }
+    if (text === 'kiro usage') {
+      await client.notify('session/update', {
+        sessionId,
+        update: { sessionUpdate: 'session_info_update', _meta: { kiro: { kind: 'context_usage', usagePercentage: 3.5 } } }
+      })
+      await client.notify('session/update', {
+        sessionId,
+        update: { sessionUpdate: 'session_info_update', _meta: { kiro: { kind: 'turn_completion', elapsedTime: 2100, promptTurnSummaries: [{ unit: 'credit', unitPlural: 'credits', usage: 0.2 }] } } }
+      })
+      await say('counted')
       return { stopReason: 'end_turn' }
     }
     await say('Hel')

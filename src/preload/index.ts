@@ -47,6 +47,9 @@ import {
 import { PEER_SYNC_CHANNELS, type PeerInbound, type PeerSyncStateView } from '@shared/peerSync'
 import { LINK_DEEP_LINK_CHANNELS, type LinkDeepLinkAction } from '@shared/linkDeepLink'
 import { KEEP_AWAKE_CHANNELS } from '@shared/keepAwake'
+import { LOGIN_ITEM_CHANNELS } from '@shared/loginItem'
+import { ARTIFACT_CHANNELS } from '@shared/artifactProtocol'
+import { TASK_CHANNELS, type LinkTask } from '@shared/tasks'
 import {
   MOBILE_SYNC_CHANNELS,
   type MobileRelayCommand,
@@ -317,6 +320,7 @@ const bridge: BotHubBridge = {
     clearAuth: (accountId) => ipcRenderer.invoke(ACP_CHANNELS.clearAuth, accountId),
     rpc: (request) => ipcRenderer.invoke(ACP_CHANNELS.rpc, request),
     revealFile: (accountId, path) => ipcRenderer.invoke(ACP_CHANNELS.revealFile, accountId, path),
+    readArtifact: (accountId, path) => ipcRenderer.invoke(ACP_CHANNELS.readArtifact, accountId, path),
     onEvent: (listener) => {
       const handler = (_event: unknown, payload: AcpMainEvent) => listener(payload)
       ipcRenderer.on(ACP_CHANNELS.event, handler)
@@ -359,9 +363,28 @@ const bridge: BotHubBridge = {
       return () => { ipcRenderer.removeListener(DISPATCH_MCP_DECISIONS_CHANGED_CHANNEL, handler) }
     }
   },
+  tasks: {
+    list: () => ipcRenderer.invoke(TASK_CHANNELS.list),
+    create: (request) => ipcRenderer.invoke(TASK_CHANNELS.create, request),
+    stats: (taskId) => ipcRenderer.invoke(TASK_CHANNELS.stats, taskId),
+    finish: (taskId) => ipcRenderer.invoke(TASK_CHANNELS.finish, taskId),
+    discard: (taskId) => ipcRenderer.invoke(TASK_CHANNELS.discard, taskId),
+    onChanged: (listener) => {
+      const handler = (_event: unknown, list: LinkTask[]) => listener(list)
+      ipcRenderer.on(TASK_CHANNELS.changed, handler)
+      return () => ipcRenderer.removeListener(TASK_CHANNELS.changed, handler)
+    }
+  },
   keepAwake: {
     getState: () => ipcRenderer.invoke(KEEP_AWAKE_CHANNELS.getState),
     setSettings: (patch) => ipcRenderer.invoke(KEEP_AWAKE_CHANNELS.setSettings, patch)
+  },
+  artifact: {
+    register: (html) => ipcRenderer.invoke(ARTIFACT_CHANNELS.register, html)
+  },
+  loginItem: {
+    getState: () => ipcRenderer.invoke(LOGIN_ITEM_CHANNELS.getState),
+    setSettings: (patch) => ipcRenderer.invoke(LOGIN_ITEM_CHANNELS.setSettings, patch)
   },
   linkDeepLink: {
     takePending: () => ipcRenderer.invoke(LINK_DEEP_LINK_CHANNELS.takePending),

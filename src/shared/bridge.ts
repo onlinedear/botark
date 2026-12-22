@@ -368,6 +368,8 @@ export interface AcpBridge {
   rpc(request: AcpRpcRequest): Promise<AcpRpcResponse>
   /** Reveal a changed file in the file manager; false when it is outside the working directory or gone. */
   revealFile?(accountId: string, path: string): Promise<boolean>
+  /** Text of an .html/.svg file inside the agent's working directory (artifact preview); null if refused. */
+  readArtifact?(accountId: string, path: string): Promise<string | null>
   onEvent(listener: (event: AcpMainEvent) => void): () => void
 }
 
@@ -436,6 +438,9 @@ export interface BotHubBridge {
   readonly peerSync?: import('./peerSync').PeerSyncBridge
   readonly linkDeepLink?: import('./linkDeepLink').LinkDeepLinkBridge
   readonly keepAwake?: import('./keepAwake').KeepAwakeBridge
+  readonly loginItem?: import('./loginItem').LoginItemBridge
+  readonly artifact?: import('./artifactProtocol').ArtifactBridge
+  readonly tasks?: import('./tasks').TaskBridge
   readonly slack?: SlackBridge
   readonly wecom?: WecomBridge
   readonly workspace?: WorkspaceBridge

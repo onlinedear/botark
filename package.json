@@ -21,6 +21,7 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "check:locale": "node scripts/check-ui-locale.mjs",
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.mts",
     "postinstall": "install-electron",

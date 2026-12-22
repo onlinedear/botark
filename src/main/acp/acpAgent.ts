@@ -26,8 +26,32 @@ import type {
 import { agentPath, mergeMeta, type AcpPreset } from './acpPresets'
 import { isRoomToolPermission } from './roomMcpServer'
 import { fileChangeFromDiff, mergeToolFiles, type TurnFileChange } from '@shared/turnFiles'
+import { isInsideDir } from '@shared/tasks'
+import { isAbsolute, resolve } from 'node:path'
+import { kiroMetaUsage, sanitizeTurnUsage, tokensFromPromptUsage, type TurnUsage } from '@shared/turnUsage'
 
 const STREAM_THROTTLE_MS = 80
+/** Retries after a transient upstream failure (429 / 5xx / overloaded) of a turn that did nothing yet. */
+const UPSTREAM_RETRY_DELAYS_MS = [5_000, 15_000]
+
+/** Quota, budget and sign-in problems do not go away by retrying. */
+const PERMANENT_UPSTREAM = /quota|usage limit|budget|insufficient|billing|payment|credits? (?:exhausted|exceeded)|\/login|not logged in|unauthori[sz]ed|forbidden|\b40[13]\b|invalid api key|context (?:window|length)|too long/i
+const TRANSIENT_UPSTREAM = /\b(?:429|500|502|503|504|529)\b|overloaded|rate[ _-]?limit|too many requests|throttl|temporarily unavailable|service unavailable|bad gateway|gateway time-?out|internal server error|econnreset|etimedout|socket hang up|network error|fetch failed|connection (?:reset|error|closed)/i
+
+/** True for an upstream (model provider) failure worth another try: rate limits, overload, 5xx, network blips. */
+export function isTransientUpstreamError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const e = error as { code?: unknown; message?: unknown; data?: unknown }
+  // -32000 auth required, -32003 quota exceeded (claude-agent-acp).
+  if (e.code === -32000 || e.code === -32003) return false
+  let text = typeof e.message === 'string' ? e.message : ''
+  try {
+    if (e.data !== undefined) text += ' ' + JSON.stringify(e.data)
+  } catch {
+    /* unserializable data: the message alone decides */
+  }
+  return !PERMANENT_UPSTREAM.test(text) && TRANSIENT_UPSTREAM.test(text)
+}
 const STDERR_TAIL = 2000
 
 export type AcpErrorCode = 'needs-login' | 'agent-exited' | 'aborted' | 'protocol'
@@ -57,6 +81,10 @@ export interface AcpAgentOptions {
   emit: (event: AcpMainEvent) => void
   /** Called when a conversation gets a new ACP session id (persist it). */
   onSession?: (conversationId: string, sessionId: string) => void
+  /** Task worktree: edit/delete/move requests touching paths outside it are refused without asking. */
+  writeFence?: string
+  /** Waits before each automatic retry of a turn that failed upstream with nothing done (tests shorten it). */
+  retryDelaysMs?: readonly number[]
 }
 
 /** What `probe()` learned about the agent and a fresh session. */
@@ -103,6 +131,13 @@ interface ActiveTurn {
   tools: Map<string, AcpToolCallInfo>
   lastEmit: number
   timer?: ReturnType<typeof setTimeout>
+  /** Usage reported during this turn (merged with the prompt response at the end). */
+  usage: TurnUsage
+  /** Cumulative session cost when the turn started, to turn `usage_update.cost` into this turn's cost. */
+  costBase?: number
+  /** Set by cancel(); wakes a retry wait. */
+  cancelled?: boolean
+  wake?: () => void
 }
 
 interface PendingPermission {
@@ -161,6 +196,14 @@ function permissionDetail(request: acp.RequestPermissionRequest): string | undef
   return text ? text.slice(0, 1200) : undefined
 }
 
+/** Paths a tool call says it touches (locations and diff blocks); file URIs become paths. */
+function toolPaths(tool: { locations?: acp.ToolCallLocation[] | null; content?: acp.ToolCallContent[] | null }): string[] {
+  return [
+    ...(tool.locations ?? []).map((l) => l.path),
+    ...(tool.content ?? []).flatMap((c) => (c.type === 'diff' ? [c.path] : []))
+  ].map((p) => (/^file:\/\//i.test(p) ? decodeURIComponent(new URL(p).pathname) : p))
+}
+
 /** `diff` blocks of a tool call -> per-file line counts for the "files changed" list. */
 function diffFiles(content: acp.ToolCallContent[] | null | undefined): TurnFileChange[] {
   const files: TurnFileChange[] = []
@@ -183,6 +226,10 @@ export class AcpAgent {
   private readonly loading = new Set<string>()
   private readonly turns = new Map<string, ActiveTurn>()
   private readonly permissions = new Map<string, PendingPermission>()
+  /** Latest cumulative session cost from `usage_update`, by session. */
+  private readonly sessionCost = new Map<string, number>()
+  /** Sessions created by this process: their cumulative cost starts at 0. A loaded one may not. */
+  private readonly freshSessions = new Set<string>()
 
   constructor(private readonly options: AcpAgentOptions, storedSessions?: Record<string, string>) {
     for (const [conversationId, sessionId] of Object.entries(storedSessions ?? {})) {
@@ -341,15 +388,17 @@ export class AcpAgent {
    */
   private async sessionFor(
     conversationId: string,
-    room?: { resume?: string; mcpServers: acp.McpServer[] }
+    room?: { resume?: string; mcpServers: acp.McpServer[] },
+    chatMcpServers?: acp.McpServer[]
   ): Promise<string> {
     const info = await this.start()
     const known = room ? room.resume : this.sessions.get(conversationId)
     const cwd = this.options.cwd
     const _meta = this.sessionMeta()
     // Agents that reject per-session MCP (OpenClaw's bridge) join rooms without the room tools.
-    const roomTools = Boolean(room?.mcpServers.length) && this.options.preset.sessionMcp !== false
-    const mcpServers = roomTools ? room!.mcpServers : []
+    const sessionServers = room ? room.mcpServers : chatMcpServers ?? []
+    const roomTools = sessionServers.length > 0 && this.options.preset.sessionMcp !== false
+    const mcpServers = roomTools ? sessionServers : []
     if (known && this.connectionOwns(known)) return known
     if (known && info.loadSession) {
       this.loading.add(known)
@@ -378,9 +427,10 @@ export class AcpAgent {
     }
     await this.applySessionSettings(created.sessionId, created)
     this.liveSessions.add(created.sessionId)
-    if (room) {
-      if (roomTools) this.roomSessions.add(created.sessionId)
-    } else {
+    this.freshSessions.add(created.sessionId)
+    // Room sessions and 1-on-1 sessions with the schedule tools: Link's own tool calls need no card.
+    if (roomTools) this.roomSessions.add(created.sessionId)
+    if (!room) {
       this.sessions.set(conversationId, created.sessionId)
       this.options.onSession?.(conversationId, created.sessionId)
     }
@@ -465,8 +515,13 @@ export class AcpAgent {
     onAccepted?: () => void
     /** Collaboration-room turn: resume the member's session and attach the room MCP server. */
     room?: { resume?: string; mcpServers: acp.McpServer[] }
+    /**
+     * 1-on-1 chat: Link's schedule tools. Attached when the session is created or
+     * loaded (after a restart); a session already open in this process keeps what it has.
+     */
+    chatMcpServers?: acp.McpServer[]
   }): Promise<{ messageId: string; sessionId: string; text: string; stopReason: string }> {
-    const sessionId = await this.sessionFor(args.conversationId, args.room)
+    const sessionId = await this.sessionFor(args.conversationId, args.room, args.chatMcpServers)
     const blocks = this.promptBlocks(args.text, args.attachments)
     if (!blocks.length) throw new AcpAgentError('protocol', '消息内容不能为空')
     if (this.turns.has(sessionId)) {
@@ -479,16 +534,47 @@ export class AcpAgent {
       messageId: createId('acpm'),
       text: '',
       tools: new Map(),
-      lastEmit: 0
+      lastEmit: 0,
+      usage: {},
+      costBase: this.sessionCost.get(sessionId) ?? (this.freshSessions.has(sessionId) ? 0 : undefined)
     }
     this.turns.set(sessionId, turn)
     this.activity(turn, 'acp-working', `${this.options.preset.label} 正在处理`, true)
+    const delays = this.options.retryDelaysMs ?? UPSTREAM_RETRY_DELAYS_MS
     try {
-      const pending = this.conn().agent.request('session/prompt', { sessionId, prompt: blocks })
-      args.onAccepted?.()
-      const response = await pending
-      this.flush(turn, true)
-      return { messageId: turn.messageId, sessionId, text: turn.text, stopReason: response.stopReason }
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const pending = this.conn().agent.request('session/prompt', { sessionId, prompt: blocks })
+          if (attempt === 0) args.onAccepted?.()
+          const response = await pending
+          Object.assign(turn.usage, tokensFromPromptUsage((response as { usage?: unknown }).usage))
+          this.flush(turn, true)
+          return { messageId: turn.messageId, sessionId, text: turn.text, stopReason: response.stopReason }
+        } catch (error) {
+          // Resend only when the failed attempt left nothing behind: no reply text, no tool call.
+          const delay = delays[attempt]
+          if (
+            delay === undefined || turn.cancelled || !this.connection || turn.text.trim() || turn.tools.size ||
+            !isTransientUpstreamError(error)
+          ) throw error
+          this.activity(
+            turn,
+            'acp-retry',
+            `上游服务暂时出错，${Math.max(1, Math.round(delay / 1000))} 秒后自动重试（${attempt + 1}/${delays.length}）`,
+            true
+          )
+          await new Promise<void>((wake) => {
+            const timer = setTimeout(wake, delay)
+            turn.wake = () => { clearTimeout(timer); wake() }
+          })
+          turn.wake = undefined
+          if (turn.cancelled) {
+            this.flush(turn, true)
+            return { messageId: turn.messageId, sessionId, text: turn.text, stopReason: 'cancelled' }
+          }
+          this.activity(turn, 'acp-working', `${this.options.preset.label} 正在处理`, true)
+        }
+      }
     } catch (error) {
       this.flush(turn, true)
       if (error instanceof AcpAgentError) throw error
@@ -507,6 +593,8 @@ export class AcpAgent {
     for (const turn of this.turns.values()) {
       if (requestId && turn.requestId !== requestId) continue
       count++
+      turn.cancelled = true
+      turn.wake?.()
       void this.connection?.agent.notify('session/cancel', { sessionId: turn.sessionId }).catch(() => undefined)
       for (const [id, pending] of this.permissions) {
         if (pending.info.sessionId !== turn.sessionId) continue
@@ -559,10 +647,24 @@ export class AcpAgent {
 
   private handleUpdate(notification: acp.SessionNotification): void {
     const { sessionId, update } = notification
+    if (update.sessionUpdate === 'usage_update' && update.cost && Number.isFinite(update.cost.amount)) {
+      this.sessionCost.set(sessionId, update.cost.amount)
+    }
     if (this.loading.has(sessionId)) return
     const turn = this.turns.get(sessionId)
     if (!turn) return
     switch (update.sessionUpdate) {
+      case 'usage_update': {
+        if (update.size > 0) turn.usage.contextPercent = Math.min(100, (update.used / update.size) * 100)
+        // A loaded session's first report covers its whole history: without a baseline, show no cost.
+        if (update.cost && Number.isFinite(update.cost.amount) && turn.costBase !== undefined) {
+          turn.usage.cost = { amount: Math.max(0, update.cost.amount - turn.costBase), currency: update.cost.currency }
+        }
+        break
+      }
+      case 'session_info_update':
+        Object.assign(turn.usage, kiroMetaUsage(update._meta))
+        break
       case 'agent_message_chunk':
         if (update.content.type === 'text') {
           turn.text += update.content.text
@@ -580,6 +682,8 @@ export class AcpAgent {
         break
       }
       case 'tool_call': {
+        this.toolTargets.delete(update.toolCallId)
+        this.rememberToolTargets(update.toolCallId, update)
         const files = mergeToolFiles(undefined, diffFiles(update.content))
         turn.tools.set(update.toolCallId, {
           id: update.toolCallId,
@@ -592,6 +696,7 @@ export class AcpAgent {
         break
       }
       case 'tool_call_update': {
+        this.rememberToolTargets(update.toolCallId, update)
         const prev = turn.tools.get(update.toolCallId)
         const files = mergeToolFiles(prev?.files, diffFiles(update.content))
         turn.tools.set(update.toolCallId, {
@@ -617,6 +722,15 @@ export class AcpAgent {
       const allow = request.options.find((o) => o.kind === 'allow_once')
       if (allow) return Promise.resolve({ outcome: { outcome: 'selected', optionId: allow.optionId } })
     }
+    const fenced = this.outsideFence(request)
+    if (fenced) {
+      const reject = request.options.find((o) => o.kind === 'reject_once') ?? request.options.find((o) => o.kind.startsWith('reject'))
+      if (reject) {
+        const turn = [...this.turns.values()].find((t) => t.sessionId === request.sessionId)
+        if (turn) this.activity(turn, 'acp-fence', `已拒绝修改任务工作树以外的文件：${fenced}`, true)
+        return Promise.resolve({ outcome: { outcome: 'selected', optionId: reject.optionId } })
+      }
+    }
     const id = createId('acpperm')
     const info: AcpPermissionInfo = {
       id,
@@ -629,6 +743,34 @@ export class AcpAgent {
       this.permissions.set(id, { info, resolve })
       this.publishApprovals()
     })
+  }
+
+  /**
+   * Kind and target paths seen in `tool_call` notifications, by tool call id. Some agents
+   * (Kiro CLI) send a bare permission request with only the id, so the fence needs these.
+   */
+  private readonly toolTargets = new Map<string, { kind?: string; paths: string[] }>()
+
+  private rememberToolTargets(
+    id: string,
+    update: { kind?: acp.ToolKind | null; locations?: acp.ToolCallLocation[] | null; content?: acp.ToolCallContent[] | null }
+  ): void {
+    if (!this.options.writeFence) return
+    const prev = this.toolTargets.get(id)
+    const paths = [...(prev?.paths ?? []), ...toolPaths(update)]
+    this.toolTargets.set(id, { kind: update.kind ? String(update.kind) : prev?.kind, paths })
+    if (this.toolTargets.size > 500) this.toolTargets.delete(this.toolTargets.keys().next().value!)
+  }
+
+  /** First path an edit-type request would touch outside the task worktree, if any. */
+  private outsideFence(request: acp.RequestPermissionRequest): string | undefined {
+    const fence = this.options.writeFence
+    if (!fence) return undefined
+    const seen = this.toolTargets.get(request.toolCall.toolCallId)
+    const kind = String(request.toolCall.kind ?? seen?.kind ?? '')
+    if (kind !== 'edit' && kind !== 'delete' && kind !== 'move') return undefined
+    const paths = [...toolPaths(request.toolCall), ...(seen?.paths ?? [])]
+    return paths.find((p) => isAbsolute(p) && !isInsideDir(resolve(fence), resolve(p)))
   }
 
   // ---- outbound events ---------------------------------------------------
@@ -659,6 +801,7 @@ export class AcpAgent {
       messageId: turn.messageId,
       text: turn.text,
       tools: turn.tools.size ? [...turn.tools.values()] : undefined,
+      ...(done ? { usage: sanitizeTurnUsage(turn.usage) } : {}),
       done
     })
   }

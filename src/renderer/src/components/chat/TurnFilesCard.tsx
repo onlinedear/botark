@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react'
-import { FileDiff, FolderOpen } from 'lucide-react'
+import { Eye, FileDiff, FolderOpen } from 'lucide-react'
+import { desktopCopy } from '@/lib/desktopCopy'
+import { artifactKindForPath } from '@/components/artifact/artifactPreview'
+import { openArtifactPreview, useArtifactSendBack } from '@/components/artifact/artifactStore'
 import { getBridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
@@ -17,6 +20,18 @@ export function TurnFilesCard({ tools, accountId }: { tools: ChatToolCall[]; acc
   const shown = expanded ? files : files.slice(0, TURN_FILES_COLLAPSE)
   const hidden = files.length - shown.length
   const reveal = getBridge()?.acp?.revealFile
+  const readArtifact = getBridge()?.acp?.readArtifact
+  const sendBack = useArtifactSendBack()
+  const onPreview = (entry: TurnFileEntry) => {
+    const kind = artifactKindForPath(entry.path)
+    if (!readArtifact || !accountId || !kind) return
+    void readArtifact(accountId, entry.path)
+      .then((source) => {
+        if (source === null) setMissing(entry.path)
+        else openArtifactPreview({ title: entry.fileName, kind, source, sendBack })
+      })
+      .catch(() => setMissing(entry.path))
+  }
   const onReveal = (entry: TurnFileEntry) => {
     if (!reveal || !accountId) return
     void reveal(accountId, entry.path)
@@ -35,13 +50,13 @@ export function TurnFilesCard({ tools, accountId }: { tools: ChatToolCall[]; acc
       </header>
       <ul className="flex flex-col py-1">
         {shown.map((entry) => (
-          <li key={entry.path}>
+          <li key={entry.path} className="flex items-center">
             <button
               type="button"
               disabled={!reveal || !accountId}
               onClick={() => onReveal(entry)}
               title={reveal ? `${t('Show in folder')}: ${entry.path}` : entry.path}
-              className="group flex w-full items-center gap-2 px-2.5 py-1 text-left hover:bg-hover disabled:cursor-default disabled:hover:bg-transparent"
+              className="group flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1 text-left hover:bg-hover disabled:cursor-default disabled:hover:bg-transparent"
             >
               <span className={cn('min-w-0 truncate font-medium text-ink', entry.kind === 'delete' && 'line-through text-ink-muted')}>
                 {entry.fileName}
@@ -54,6 +69,18 @@ export function TurnFilesCard({ tools, accountId }: { tools: ChatToolCall[]; acc
                 <FolderOpen className="size-3.5 shrink-0 text-ink-muted opacity-0 group-hover:opacity-100" aria-hidden />
               )}
             </button>
+            {readArtifact && accountId && entry.kind !== 'delete' && artifactKindForPath(entry.path) && (
+              <button
+                type="button"
+                data-artifact-preview
+                onClick={() => onPreview(entry)}
+                title={desktopCopy('在沙箱里预览，可标注后发回', 'Preview in a sandbox; annotate and send back')}
+                className="press mr-1.5 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-accent-600 hover:bg-hover"
+              >
+                <Eye className="size-3.5" aria-hidden />
+                {desktopCopy('预览', 'Preview')}
+              </button>
+            )}
           </li>
         ))}
       </ul>

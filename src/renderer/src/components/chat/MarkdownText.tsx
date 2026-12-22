@@ -2,7 +2,9 @@ import { desktopCopy, useDesktopLocale } from '@/lib/desktopCopy'
 import { type ReactNode, Fragment, createElement, memo, useEffect, useMemo, useRef, useState } from 'react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
-import { Check, Copy, Download, Image as ImageIcon, X, ZoomIn } from 'lucide-react'
+import { Check, Copy, Download, Eye, Image as ImageIcon, X, ZoomIn } from 'lucide-react'
+import { artifactKindForLang, isPreviewableCode } from '@/components/artifact/artifactPreview'
+import { openArtifactPreview, useArtifactSendBack } from '@/components/artifact/artifactStore'
 import { cn } from '@/lib/cn'
 import { t } from '@/lib/i18n'
 import { usePrefsStore } from '@/store/prefsStore'
@@ -137,6 +139,8 @@ function InlineMarkdownImage({ src, alt }: { src: string; alt: string }) {
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   useDesktopLocale()
   const [copied, setCopied] = useState(false)
+  const sendBack = useArtifactSendBack()
+  const previewKind = isPreviewableCode(lang, code) ? artifactKindForLang(lang) : undefined
 
   const onCopy = () => {
     void navigator.clipboard.writeText(code).then(
@@ -152,6 +156,23 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     <div className="my-2 overflow-hidden rounded-xl border border-line bg-sunken/80">
       <div className="flex items-center justify-between border-b border-line/60 px-3 py-1 text-[11px] text-ink-muted">
         <span className="font-mono lowercase">{lang || 'code'}</span>
+        <span className="flex-1" />
+        {previewKind && (
+          <button
+            type="button"
+            data-artifact-preview
+            onClick={() => openArtifactPreview({
+              title: previewKind === 'svg' ? 'SVG' : desktopCopy('HTML 预览', 'HTML preview'),
+              kind: previewKind,
+              source: code,
+              sendBack
+            })}
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-accent-600 hover:bg-hover"
+          >
+            <Eye className="size-3" />
+            {desktopCopy('预览', 'Preview')}
+          </button>
+        )}
         <button
           type="button"
           onClick={onCopy}
