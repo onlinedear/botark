@@ -38,7 +38,7 @@
   <main>
     <section class="hero">
       <div class="wrap">
-        <p class="eyebrow reveal">桌面客户端 · macOS / Windows</p>
+        <p class="eyebrow reveal">桌面客户端 · macOS / Windows · Android</p>
         <h1 class="reveal">把你的 AI Agent<br />连在一起。</h1>
         <p class="lede reveal">
           Grok、Gemini、Kiro CLI、Claude Code……每家都有自己的窗口和账号。
@@ -168,28 +168,47 @@
         <div class="section-head reveal">
           <p class="kicker">04 · 下载</p>
           <h2>下载 Link。</h2>
-          <p>预览版 0.23.0。目前提供 Apple 芯片的 Mac 版本，其它平台正在准备。</p>
+          <p>预览版 0.23.0（f800bec）。Mac、Windows 和 Android 都可以下载了。</p>
         </div>
         <div class="downloads reveal">
           <div class="dl dl-ready">
             <strong>macOS</strong><span>Apple 芯片（M1 及以上）· 125 MB</span>
-            <a class="btn btn-primary btn-sm" href="/download/Link-0.23.0-fa99b2f-arm64.dmg" download>下载 dmg</a>
+            <a class="btn btn-primary btn-sm" href="/download/Link-0.23.0-f800bec-arm64.dmg" download>下载 dmg</a>
           </div>
-          <div class="dl"><strong>Windows</strong><span>x64 安装版 / 免安装版</span><span class="chip">即将发布</span></div>
-          <div class="dl"><strong>iOS / Android</strong><span>独立使用或与桌面配对</span><span class="chip">即将发布</span></div>
+          <div class="dl dl-ready">
+            <strong>Windows</strong><span>Windows 10 / 11 x64 · 安装版 124 MB，免安装版 111 MB</span>
+            <div class="dl-actions">
+              <a class="btn btn-primary btn-sm" href="/download/Link-Setup-0.23.0-f800bec-x64.exe" download>下载安装版</a>
+              <a class="btn btn-ghost btn-sm" href="/download/Link-Portable-0.23.0-f800bec-x64.exe" download>免安装版</a>
+            </div>
+          </div>
+          <div class="dl dl-ready">
+            <strong>Android</strong><span>Android 8.0 及以上 · 17 MB</span>
+            <a class="btn btn-primary btn-sm" href="/download/Link-0.23.0-f800bec-android.apk" download>下载 apk</a>
+          </div>
+          <div class="dl"><strong>iOS</strong><span>独立使用或与桌面配对</span><span class="chip">即将发布</span></div>
         </div>
         <div class="install reveal">
           <h3>安装说明</h3>
           <ol>
-            <li>打开 dmg，把 Link 拖进「应用程序」。</li>
-            <li>预览版还没有经过 Apple 公证。第一次打开如果提示「已损坏」或「无法验证开发者」，在终端运行下面这行，再重新打开：
+            <li><b>Mac</b>：打开 dmg，把 Link 拖进「应用程序」。预览版还没有经过 Apple 公证，第一次打开如果提示「已损坏」或「无法验证开发者」，在终端运行下面这行，再重新打开：
               <pre class="code">xattr -dr com.apple.quarantine /Applications/Link.app</pre>
             </li>
-            <li>想接入 Kiro CLI 或 Claude Code，先在这台 Mac 上装好并登录对应的命令行工具。Claude Code 还需要安装适配器：
+            <li><b>Windows</b>：安装版双击即可安装；免安装版下载后直接运行。预览版没有代码签名，如果弹出「Windows 已保护你的电脑」，点「更多信息」→「仍要运行」。</li>
+            <li><b>Android</b>：用手机浏览器下载 apk 后点开安装，按提示允许浏览器「安装未知应用」。</li>
+            <li>想接入 Kiro CLI 或 Claude Code，先在电脑上装好并登录对应的命令行工具。Claude Code 还需要安装适配器：
               <pre class="code">npm install -g @agentclientprotocol/claude-agent-acp</pre>
             </li>
           </ol>
-          <p class="sha">SHA-256：<code>e849d0bff7b2519561254f211639aeb4cbcf7eb63edac6bfe29d7374f9e1ba6f</code></p>
+          <div class="sha">
+            <p>SHA-256</p>
+            <ul>
+              <li>macOS dmg：<code>d204e5f584b94a4012bb50baaddd3044a4a06028393b39850826e92564f14e7f</code></li>
+              <li>Windows 安装版：<code>256c33ca54d74af1ae1c88c8e4530202381baad5b44271e849d6aa8479780062</code></li>
+              <li>Windows 免安装版：<code>7d0c0df5c41ae0ed916ac8925c4f09a4b4791d3bd9905bf99e7a5311c2b4f283</code></li>
+              <li>Android apk：<code>8019587ad46335c3e5df73eab86cf45168b9fde48cb41095833d198681424c4c</code></li>
+            </ul>
+          </div>
         </div>
         <p class="center reveal"><a class="btn btn-ghost" href="https://github.com/onlinedear/botark" rel="noopener">在 GitHub 查看源代码</a></p>
       </div>

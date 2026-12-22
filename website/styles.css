@@ -180,7 +180,9 @@ p { margin: 0; }
 .mobile p { max-width: 620px; }
 
 /* download */
-.downloads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.downloads { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+.dl-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.dl .dl-actions .btn { margin-top: 0; }
 .dl { display: flex; flex-direction: column; gap: 6px; padding: 26px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
 .dl strong { font-size: 18px; }
 .dl span:not(.chip) { color: var(--ink-3); font-size: 14px; }
@@ -194,6 +196,8 @@ p { margin: 0; }
 .install .code { margin-top: 10px; font-size: 13px; }
 .sha { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 13px; overflow-wrap: anywhere; }
 .sha code { font-size: 12px; }
+.sha p { margin: 0 0 6px; color: var(--ink-2); }
+.sha ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .center { text-align: center; margin-top: 40px; }
 
 /* footer */
